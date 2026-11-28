@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { BodyTab } from './BodyTab';
-import { BODY_SIZE_LIMIT } from '@/lib/body';
+import { BODY_SIZE_LIMIT } from 'shim/body';
 import type { editor } from 'monaco-editor';
 import type { StoredBody } from 'shim/objects/response';
 import type { HttpHeaders } from 'shim/objects/headers';

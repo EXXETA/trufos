@@ -1003,7 +1003,7 @@ describe('PersistenceService', () => {
 
     // Assert
     expect(files.scripts).toEqual({ [ScriptType.POST_RESPONSE]: 'post' });
-    expect(await text(files.textBody!)).toBe('draft body');
+    expect(await text(files.textBody!.stream())).toBe('draft body');
   });
 
   it('openRequestFiles() should have no text body for a request with another body type', async () => {
@@ -1029,11 +1029,11 @@ describe('PersistenceService', () => {
     await persistenceService.saveCollection(collection, true);
     await persistenceService.writeTextBody(request, 'body');
     vi.spyOn(persistenceService, 'loadScript').mockRejectedValueOnce(new Error('read failed'));
-    const loadTextBody = vi.spyOn(persistenceService, 'loadTextBodyOfRequest');
+    const openTextBody = vi.spyOn(persistenceService, 'openTextBody');
 
     // Act & Assert
     await expect(persistenceService.openRequestFiles(request)).rejects.toThrow('read failed');
-    expect(loadTextBody).not.toHaveBeenCalled();
+    expect(openTextBody).not.toHaveBeenCalled();
   });
 
   it('writeTextBody() should remove its temporary file if the body cannot be replaced', async () => {

@@ -1,4 +1,12 @@
-import { exists, isEmpty, isSameOrInside, openFile, readFileLimited } from 'main/util/fs-util';
+import {
+  exists,
+  type FileSnapshot,
+  isEmpty,
+  isSameOrInside,
+  openFile,
+  openFileSnapshot,
+  readFileLimited,
+} from 'main/util/fs-util';
 import { isErrnoException } from 'shim/error/errno';
 import { assign } from 'main/util/object-util';
 import { randomUUID } from 'node:crypto';
@@ -84,8 +92,11 @@ export function isContentFile(filePath: string): boolean {
 
 /** The files of a request that are needed to send it, see {@link PersistenceService.openRequestFiles}. */
 export interface RequestFiles {
-  /** The opened text body, if the request has a text body that was ever written. */
-  textBody?: Readable;
+  /**
+   * The text body as it was opened, if the request has a text body that was ever written. It can be
+   * streamed more than once, e.g. to send it and for a script to read it.
+   */
+  textBody?: FileSnapshot;
   /** The scripts of the request, by type. */
   scripts: Partial<Record<ScriptType, string>>;
 }
@@ -242,7 +253,7 @@ export class PersistenceService {
       if (stream != null) scripts[type] = await text(stream);
     }
     // opened last, so nothing has to be closed if reading a script fails
-    return { scripts, textBody: await this.loadTextBodyOfRequest(request) };
+    return { scripts, textBody: await this.openTextBody(request) };
   }
 
   /**
@@ -430,6 +441,17 @@ export class PersistenceService {
     const dirPath = this.getDirPath(id);
     if (!(await exists(path.join(dirPath, getInfoFileName('request'))))) return;
     return await this.loadRequest(parentId, dirPath, false);
+  }
+
+  /**
+   * Opens the text body of a request as it is now, from its draft directory if it has a draft.
+   * @param request the request
+   * @returns the text body, or undefined if the request has no text body or it was never written.
+   * The caller has to close it.
+   */
+  public async openTextBody(request: TrufosRequest): Promise<FileSnapshot | undefined> {
+    if (request.body.type !== RequestBodyType.TEXT) return undefined;
+    return await openFileSnapshot(this.getTextBodyPath(request));
   }
 
   /**

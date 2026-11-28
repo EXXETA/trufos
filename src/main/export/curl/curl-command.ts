@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { buffer } from 'node:stream/consumers';
+import { readTextUpTo } from 'main/util/stream-util';
 import { CollectionStateService } from 'main/collection-state/collection-state-service';
 import {
   resolveVariablesInAuth,
@@ -170,15 +170,15 @@ export async function buildCurlCommand(
 
 /** Reads a text body, unless it is larger than {@link MAX_CURL_TEXT_BODY_SIZE}. */
 async function readTextBody(stream: Readable): Promise<string> {
-  const content = await buffer(stream);
-  if (content.length > MAX_CURL_TEXT_BODY_SIZE) {
+  const content = await readTextUpTo(stream, MAX_CURL_TEXT_BODY_SIZE);
+  if (content == null) {
     throw new DisplayableError(
       `The body of the request is larger than ${MAX_CURL_TEXT_BODY_SIZE / 1024 / 1024} MiB, ` +
         'which is too large to copy it as a cURL command.',
       'Body Too Large'
     );
   }
-  return content.toString('utf-8');
+  return content;
 }
 
 /**

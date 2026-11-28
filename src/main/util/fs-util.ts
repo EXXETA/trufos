@@ -1,4 +1,6 @@
 import type { ReadStream } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
@@ -93,6 +95,48 @@ export async function openFile(
     if (isErrnoException(error) && error.code === 'ENOENT') return undefined;
     throw error;
   }
+}
+
+/**
+ * A file as it was when it was opened. Replacing the file afterwards does not change it, as long as
+ * it is replaced instead of changed, like {@link FileSystemService.replaceFile} does.
+ */
+export interface FileSnapshot {
+  /** The size of the file in bytes when it was opened. */
+  size: number;
+  /** Streams the file from its start. Each stream reads independently of the others. */
+  stream(): Readable;
+  /** Closes the file. Streams that are still read fail. */
+  close(): Promise<void>;
+}
+
+/**
+ * Opens a file to stream it as it is now, as often as needed, see {@link FileSnapshot}.
+ * @param filePath the path of the file
+ * @returns the snapshot, or `undefined` if the file does not exist. The caller has to close it.
+ */
+export async function openFileSnapshot(filePath: string): Promise<FileSnapshot | undefined> {
+  let handle: FileHandle;
+  try {
+    handle = await fs.open(filePath, 'r');
+  } catch (error) {
+    if (isErrnoException(error) && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  let size: number;
+  try {
+    // stable, as the file is replaced instead of changed
+    ({ size } = await handle.stat());
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+  return {
+    size,
+    // a stream with a start reads at its own positions, so streams do not affect each other
+    stream: () => handle.createReadStream({ start: 0, autoClose: false }),
+    close: () => handle.close(),
+  };
 }
 
 /** Returns true if `dirPath` is `parentDirPath` itself or a directory inside it. */

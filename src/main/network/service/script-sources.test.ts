@@ -1,0 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { describe, expect, it, vi } from 'vitest';
+import { BODY_SIZE_LIMIT } from 'shim/body';
+import { RequestBodyType, type TrufosRequest } from 'shim/objects/request';
+import { RequestMethod } from 'shim/objects/request-method';
+import { parseUrl } from 'shim/objects/url';
+import type { FileSnapshot } from 'main/util/fs-util';
+import { BodyTooLargeError, preRequestSources } from './script-sources';
+import { model } from './http-service.test-helpers';
+
+const request: TrufosRequest = {
+  id: randomUUID(),
+  parentId: randomUUID(),
+  type: 'request',
+  lastModified: 0,
+  title: 'Request',
+  url: parseUrl('https://example.com/{{ path }}'),
+  method: RequestMethod.POST,
+  headers: [{ key: 'X-Token', value: '{{ token }}', isActive: true }],
+  body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
+};
+
+function snapshot(size: number, text = ''): FileSnapshot {
+  return { size, stream: vi.fn(() => Readable.from([Buffer.from(text)])), close: vi.fn() };
+}
+
+describe('BodyTooLargeError', () => {
+  it('should name the limit', () => {
+    expect(new BodyTooLargeError().message).toBe(
+      'The body is larger than 5 MB and cannot be read by scripts.'
+    );
+    expect(BODY_SIZE_LIMIT).toBe(5_000_000);
+  });
+});
+
+describe('preRequestSources()', () => {
+  it('should describe the request as defined, without resolving its variables', async () => {
+    // Act
+    const { request: source, response } = preRequestSources(request, model, snapshot(5, 'a{{b}}'));
+
+    // Assert
+    expect(response).toBeUndefined();
+    expect(source).toMatchObject({
+      method: RequestMethod.POST,
+      url: 'https://example.com/{{ path }}',
+      headers: { 'x-token': ['{{ token }}'] },
+    });
+    await expect(source.readText()).resolves.toBe('a{{b}}');
+  });
+
+  it('should not open a text body larger than the limit', async () => {
+    // Arrange
+    const textBody = snapshot(BODY_SIZE_LIMIT + 1);
+
+    // Act & Assert
+    await expect(preRequestSources(request, model, textBody).request.readText()).rejects.toThrow(
+      BodyTooLargeError
+    );
+    expect(textBody.stream).not.toHaveBeenCalled();
+  });
+
+  it('should read a missing text body as empty', async () => {
+    await expect(preRequestSources(request, model).request.readText()).resolves.toBe('');
+  });
+});

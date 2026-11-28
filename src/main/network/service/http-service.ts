@@ -18,7 +18,14 @@ import { calculateResponseSize } from 'main/util/size-calculation';
 import { app } from 'electron';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
-import { ScriptingService } from 'main/scripting/scripting-service';
+import {
+  type ScriptCollectionChange,
+  ScriptCollectionChangedError,
+  ScriptingService,
+} from 'main/scripting/scripting-service';
+import type { ScriptHttpSources } from 'main/scripting/script-http';
+import { postResponseSources, preRequestSources } from 'main/network/service/script-sources';
+import { groupHeaders, type GroupedHeaders } from 'main/network/service/http-headers';
 import { ScriptType } from 'shim/scripting';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { mapRequestError } from 'main/network/service/request-error';
@@ -38,7 +45,6 @@ import {
   DEFAULT_FILE_MIME_TYPE,
   resolveAuthorization,
   resolveHeaders,
-  type SentHeader,
 } from 'shim/collection-model';
 import { DispatcherCache } from 'main/network/service/dispatcher-cache';
 import { SettingsService } from 'main/persistence/service/settings-service';
@@ -54,8 +60,6 @@ interface OutgoingBody {
   body?: Readable | FormData;
   size?: number;
 }
-
-declare type HttpHeaders = Record<string, string[]>;
 
 /**
  * Singleton service for making HTTP requests
@@ -110,8 +114,8 @@ export class HttpService {
       if (abortKey != null && this.abortControllers.get(abortKey) === abortController) {
         this.abortControllers.delete(abortKey);
       }
-      // the body is not streamed if sending failed before, and closing a streamed body is a no-op
-      textBody?.destroy();
+      // the request is finished, so nothing streams the text body anymore
+      await textBody?.close();
     }
 
     // the response panel and the collection runner show the latest response of a request
@@ -167,13 +171,23 @@ export class HttpService {
     // recorded in the request history instead.
     logger.info(`Sending ${request.method} request ${request.id}`);
 
-    // everything is resolved after the script, so the variables it sets are used
-    const model = await this.runScript(
-      scripts,
-      ScriptType.PRE_REQUEST,
-      recorder.scriptLog,
-      preparedModel
-    );
+    // Everything is resolved after the script, so the variables it sets are used. If the script
+    // cannot run or its variables are discarded, the request is not sent.
+    let model: CollectionModel;
+    try {
+      model = await this.runScript(
+        scripts,
+        ScriptType.PRE_REQUEST,
+        recorder.scriptLog,
+        preparedModel,
+        preRequestSources(request, preparedModel, textBody)
+      );
+    } catch (error) {
+      if (!(error instanceof ScriptCollectionChangedError)) throw error;
+      throw new CollectionChangedError(
+        describeCollectionChange(ScriptType.PRE_REQUEST, error.reason)
+      );
+    }
 
     // resolve variables (except in body, which is resolved stream-based during send)
     const url = await this.resolveVariablesInUrl(model, buildUrl(request.url));
@@ -201,8 +215,8 @@ export class HttpService {
       }
     }
 
-    const { body, size } = await this.readBody(model, request, textBody);
-    let sentHeaders: HttpHeaders;
+    const { body, size } = await this.readBody(model, request, textBody?.stream());
+    let sentHeaders: GroupedHeaders;
     try {
       sentHeaders = await this.buildSentHeaders(model, request, {
         authorization,
@@ -243,17 +257,35 @@ export class HttpService {
       logger.debug('Successfully written response body');
     }
 
+    // The response is received, so what was not sent of the request body will never be sent. The
+    // copy is complete from now on, whether or not a script reads it.
+    bodyCopy?.cancel();
+
     // runs once the response body is stored, so the script can read it. The response is received
-    // already, so it is kept even if the script cannot run anymore
-    await this.runScript(scripts, ScriptType.POST_RESPONSE, recorder.scriptLog, model).catch(
-      (error: unknown) => {
-        if (!(error instanceof CollectionChangedError)) throw error;
-        const message =
-          'The post-response script was not run, as another collection was opened while the request was sent';
-        logger.warn(message);
-        recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
-      }
-    );
+    // already, so it is kept even if the script cannot run anymore. The body has no other owner
+    // yet, so it cannot be deleted while the script reads it.
+    try {
+      await this.runScript(
+        scripts,
+        ScriptType.POST_RESPONSE,
+        recorder.scriptLog,
+        model,
+        postResponseSources({
+          request,
+          url,
+          sentHeaders,
+          bodyCopy,
+          responseData,
+          duration,
+          responseBody,
+        })
+      );
+    } catch (error) {
+      if (!(error instanceof ScriptCollectionChangedError)) throw error;
+      const message = describeCollectionChange(ScriptType.POST_RESPONSE, error.reason);
+      logger.warn(message);
+      recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
+    }
 
     // return a new Response instance
     const response: TrufosResponse = {
@@ -316,9 +348,9 @@ export class HttpService {
     model: CollectionModel,
     request: TrufosRequest,
     values: Omit<AutomaticHeaderValues, 'userAgent'>
-  ): Promise<HttpHeaders> {
+  ): Promise<GroupedHeaders> {
     const headers = resolveHeaders(model, request, { ...values, userAgent: this.getUserAgent() });
-    return this.toUndiciHeaders(await resolveVariablesInHeaders(model, headers));
+    return groupHeaders(await resolveVariablesInHeaders(model, headers));
   }
 
   /** @throws DisplayableError if the URL references a variable that is not defined */
@@ -409,18 +441,6 @@ export class HttpService {
     }
   }
 
-  /** Groups the headers by their lower-case key. Headers without value are set by undici. */
-  private toUndiciHeaders(sentHeaders: SentHeader[]): HttpHeaders {
-    const headers: HttpHeaders = {};
-    for (const { key, value } of sentHeaders) {
-      if (value == null) continue;
-      const lowerCaseKey = key.toLowerCase();
-      if (!Reflect.has(headers, lowerCaseKey)) headers[lowerCaseKey] = [];
-      headers[lowerCaseKey].push(value);
-    }
-    return headers;
-  }
-
   /** Returns the User-Agent header that requests send unless they disable or override it. */
   private getUserAgent(): string {
     return `Trufos/${app.getVersion()} (${process.platform} ${process.getSystemVersion()}; ${process.arch})`;
@@ -428,16 +448,32 @@ export class HttpService {
 
   /**
    * Executes a script of a prepared request, if it has one.
+   * @param sources the request and response the script runs for
    * @returns the model after the script, see {@link ScriptingService.executeScript}
    */
   private async runScript(
     scripts: PreparedRequest['scripts'],
     type: ScriptType,
     log: ScriptLogger,
-    model: CollectionModel
+    model: CollectionModel,
+    sources: ScriptHttpSources
   ): Promise<CollectionModel> {
     const script = scripts[type];
     if (script == null) return model;
-    return await scriptingService.executeScript(script, type, log, model);
+    return await scriptingService.executeScript(script, type, log, model, sources);
   }
+}
+
+/**
+ * Says what another collection being opened meant for a script of a request. A pre-request script
+ * stops the request, while the response of a post-response script is kept.
+ */
+function describeCollectionChange(type: ScriptType, reason: ScriptCollectionChange): string {
+  const script =
+    reason === 'not-run'
+      ? `Another collection was opened meanwhile, so the ${type} script was not run.`
+      : `Another collection was opened while the ${type} script ran, so its variables were not saved.`;
+  const request =
+    type === ScriptType.PRE_REQUEST ? 'The request was not sent.' : 'The response is kept.';
+  return `${script} ${request}`;
 }

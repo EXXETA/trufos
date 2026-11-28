@@ -1,123 +1,41 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { app } from 'electron';
-import { ScriptingService } from './scripting-service';
-import { vol } from 'memfs';
-import type { ScriptLogger } from 'main/network/service/request-recorder';
+import { describe, it, expect, vi } from 'vitest';
 import { ScriptType } from 'shim/scripting';
+import { ScriptCollectionChangedError, ScriptingService } from './scripting-service';
 import {
-  type CollectionCommand,
-  type CollectionModel,
-  CommandType,
-  normalizeCollection,
-} from 'shim/collection-model';
-import { freeze } from 'immer';
+  log,
+  withResponse,
+  mockState,
+  run,
+  expectNoError,
+  useScriptingMocks,
+} from './scripting-service.test-helpers';
 
-const log = vi.fn<ScriptLogger>();
-const COLLECTION_ID = 'collection';
+/** Moves the steady clock of the scripting service ahead of the real one. */
+const clock = vi.hoisted(() => ({ offset: 0 }));
 
-const mockState = vi.hoisted(() => {
-  const ref: { model?: CollectionModel } = {};
-  const model = () => {
-    if (ref.model == null) throw new Error('No model');
-    return ref.model;
-  };
-
-  class CollectionChangedError extends Error {}
-
-  // applies the commands at once like the real service, so later scripts see the changes
-  const apply = vi.fn((command: CollectionCommand): Promise<void> => {
-    if (command.type !== CommandType.UPDATE_COLLECTION) return Promise.resolve();
-    const { collection } = model();
-    const { variables, environments } = command.changes;
-    ref.model = {
-      ...model(),
-      collection: {
-        ...collection,
-        variables: variables ?? collection.variables,
-        environments: environments ?? collection.environments,
-      },
-    };
-    return Promise.resolve();
-  });
-
-  const collectionState = {
-    apply,
-    applyTo: vi.fn(
-      async (
-        collectionId: string,
-        plan: (model: CollectionModel) => CollectionCommand | undefined
-      ): Promise<CollectionModel> => {
-        if (model().collection.id !== collectionId) throw new CollectionChangedError();
-        const command = plan(model());
-        if (command != null) await apply(command);
-        return model();
-      }
-    ),
-  };
-
-  return { ref, model, collectionState, CollectionChangedError };
+vi.mock('main/util/time-util', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('main/util/time-util')>();
+  return { ...actual, getSteadyTimestamp: () => actual.getSteadyTimestamp() + clock.offset };
 });
 
-vi.mock('main/collection-state/collection-state-service', () => ({
-  CollectionStateService: {
-    instance: mockState.collectionState,
-  },
-  CollectionChangedError: mockState.CollectionChangedError,
-}));
-
-/** Runs a pre-request script and expects it to not report an error. */
-async function expectNoError(service: ScriptingService, code: string) {
-  await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
-  expect(log).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
-}
+vi.mock(
+  'main/collection-state/collection-state-service',
+  async () => (await import('./collection-state-mock.test-helpers.js')).collectionStateModule
+);
 
 describe('ScriptingService', () => {
-  let service: ScriptingService;
+  useScriptingMocks();
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vol.reset();
-
-    mockState.ref.model = normalizeCollection(
-      {
-        id: COLLECTION_ID,
-        type: 'collection',
-        title: 'Collection',
-        dirPath: '/collection',
-        isDefault: false,
-        lastModified: 0,
-        children: [],
-        variables: {
-          testVar: { value: 'testValue' },
-          count: { value: '42' },
-        },
-        environments: {
-          dev: {
-            variables: {
-              baseUrl: { value: 'http://localhost:3000' },
-            },
-          },
-        },
-      },
-      [],
-      'dev'
-    );
-
-    vi.spyOn(app, 'getVersion').mockReturnValue('1.0.0');
-
-    service = ScriptingService.instance;
-  });
-
-  describe('executeScript(, ScriptType.PRE_REQUEST) - Basic Execution', () => {
+  describe('executeScript(, ScriptType.PRE_REQUEST, http) - Basic Execution', () => {
     it('should execute a simple script successfully', async () => {
       // Arrange
       const code = 'const x = 1 + 1; console.log(x);';
 
       // Act
-      await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
+      await run(code);
 
       // Assert
-      await expectNoError(service, code);
+      await expectNoError(code);
     });
 
     it('should provide access to trufos.version in script context', async () => {
@@ -129,7 +47,7 @@ describe('ScriptingService', () => {
       `;
 
       // Act & Assert
-      await expectNoError(service, code);
+      await expectNoError(code);
     });
 
     it('should execute script with multiple statements', async () => {
@@ -145,7 +63,7 @@ describe('ScriptingService', () => {
       `;
 
       // Act & Assert
-      await expectNoError(service, code);
+      await expectNoError(code);
     });
 
     it('should prevent modification of frozen trufos API object', async () => {
@@ -163,11 +81,20 @@ describe('ScriptingService', () => {
       `;
 
       // Act & Assert
-      await expectNoError(service, code);
+      await expectNoError(code);
+    });
+
+    it('should not let a script replace or delete the globals of the scripting API', async () => {
+      // Act: in sloppy mode, failed assignments and deletions are ignored
+      await run(`trufos = 1; console = 2; delete globalThis.trufos; delete globalThis.console;
+        console.log(typeof trufos.version);`);
+
+      // Assert
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ args: ['string'] }));
     });
   });
 
-  describe('executeScript(, ScriptType.PRE_REQUEST) - console', () => {
+  describe('executeScript(, ScriptType.PRE_REQUEST, http) - console', () => {
     it.each([
       ['log', 'info'],
       ['info', 'info'],
@@ -178,12 +105,7 @@ describe('ScriptingService', () => {
       // Arrange
 
       // Act
-      await service.executeScript(
-        `console.${method}('token', 42);`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run(`console.${method}('token', 42);`);
 
       // Assert
       expect(log).toHaveBeenCalledWith({
@@ -195,12 +117,7 @@ describe('ScriptingService', () => {
 
     it('should keep running the script after logging', async () => {
       // Act
-      await service.executeScript(
-        `console.log('before'); trufos.setCollectionVariable('after', 'yes');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run(`console.log('before'); trufos.setCollectionVariable('after', 'yes');`);
 
       // Assert
       expect(mockState.model().collection.variables.after?.value).toBe('yes');
@@ -211,12 +128,7 @@ describe('ScriptingService', () => {
       const appLog = vi.spyOn(logger, 'info');
 
       // Act
-      await service.executeScript(
-        `console.log('super-secret-token');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run(`console.log('super-secret-token');`);
 
       // Assert
       expect(
@@ -229,12 +141,7 @@ describe('ScriptingService', () => {
       const appLog = vi.spyOn(logger, 'info');
 
       // Act
-      await service.executeScript(
-        `throw new Error('super-secret-token');`,
-        ScriptType.POST_RESPONSE,
-        log,
-        mockState.model()
-      );
+      await run(`throw new Error('super-secret-token');`, { type: ScriptType.POST_RESPONSE });
 
       // Assert
       expect(log).toHaveBeenCalledWith({
@@ -249,348 +156,148 @@ describe('ScriptingService', () => {
     });
   });
 
-  describe('executeScript(, ScriptType.PRE_REQUEST) - Variable Access and Mutation', () => {
-    it('should read collection variables using getCollectionVariable()', async () => {
-      // Arrange
-      const code = `
-        if (trufos.getCollectionVariable('testVar') !== 'testValue') {
-          throw new Error('Failed to read testVar');
-        }
-        if (trufos.getCollectionVariable('count') !== '42') {
-          throw new Error('Failed to read count');
-        }
-      `;
-
-      // Act & Assert
-      await expectNoError(service, code);
-    });
-
-    it('should return undefined for non-existent collection variables', async () => {
-      // Arrange
-      const code = `
-        if (trufos.getCollectionVariable('nonExistent') !== undefined) {
-          throw new Error('Non-existent variable should return undefined');
-        }
-      `;
-
-      // Act & Assert
-      await expectNoError(service, code);
-    });
-
-    it('should allow script to modify collection variables with string value', async () => {
-      // Arrange
-      const code = `
-        trufos.setCollectionVariable('testVar', 'modified');
-        trufos.setCollectionVariable('count', '100');
-        trufos.setCollectionVariable('newVar', 'newValue');
-      `;
-
+  describe('executeScript(, http) - async scripts', () => {
+    it('should support top-level await', async () => {
       // Act
-      await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
+      await run(`await Promise.resolve(); trufos.setCollectionVariable('a', '1');`);
 
       // Assert
-      expect(mockState.model().collection.variables.testVar.value).toBe('modified');
-      expect(mockState.model().collection.variables.count.value).toBe('100');
-      expect(mockState.model().collection.variables.newVar.value).toBe('newValue');
+      expect(log).not.toHaveBeenCalled();
+      expect(mockState.model().collection.variables.a?.value).toBe('1');
     });
 
-    it('should allow script to modify collection variables with VariableObject', async () => {
-      // Arrange
-      const code = `
-        trufos.setCollectionVariable('testVar', { value: 'modified', description: 'Updated' });
-        trufos.setCollectionVariable('newVar', { value: 'newValue', description: 'New variable' });
-      `;
-
+    it('should report a rejected script as an error', async () => {
       // Act
-      await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
+      await run(`await Promise.reject(new Error('boom'));`);
 
       // Assert
-      expect(mockState.model().collection.variables.testVar.value).toBe('modified');
-      expect(mockState.model().collection.variables.testVar.description).toBe('Updated');
-      expect(mockState.model().collection.variables.newVar.value).toBe('newValue');
-      expect(mockState.model().collection.variables.newVar.description).toBe('New variable');
+      expect(log).toHaveBeenCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: [expect.objectContaining({ message: 'boom' })],
+      });
     });
 
-    it('should provide access to current environment variables', async () => {
+    it('should stop waiting for a script after the timeout', async () => {
       // Arrange
-      const code = `
-        if (trufos.getEnvironmentVariable('baseUrl') !== 'http://localhost:3000') {
-          throw new Error('Failed to read environment baseUrl');
-        }
-      `;
-
-      // Act & Assert
-      await expectNoError(service, code);
-    });
-
-    it('should provide access to named environment variables', async () => {
-      // Arrange
-      const code = `
-        if (trufos.getEnvironmentVariable('baseUrl', 'dev') !== 'http://localhost:3000') {
-          throw new Error('Failed to read named environment baseUrl');
-        }
-      `;
-
-      // Act & Assert
-      await expectNoError(service, code);
-    });
-
-    it('should return undefined for non-existent environment variables', async () => {
-      // Arrange
-      const code = `
-        if (trufos.getEnvironmentVariable('nonExistent') !== undefined) {
-          throw new Error('Non-existent environment variable should return undefined');
-        }
-      `;
-
-      // Act & Assert
-      await expectNoError(service, code);
-    });
-
-    it('should allow script to set current environment variables with string value', async () => {
-      // Arrange
-      const code = `
-        trufos.setEnvironmentVariable('baseUrl', 'http://localhost:4000');
-        trufos.setEnvironmentVariable('apiKey', 'secret123');
-      `;
-
-      // Act
-      await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
+      vi.useFakeTimers();
+      try {
+        // Act
+        const done = run(`await new Promise(() => {});`);
+        await vi.advanceTimersByTimeAsync(5000);
+        await done;
+      } finally {
+        vi.useRealTimers();
+      }
 
       // Assert
-      expect(mockState.model().collection.environments.dev.variables.baseUrl.value).toBe(
-        'http://localhost:4000'
-      );
-      expect(mockState.model().collection.environments.dev.variables.apiKey.value).toBe(
-        'secret123'
+      expect(log).toHaveBeenCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: ['The script did not finish within 5 seconds.'],
+      });
+    });
+
+    it('should count the synchronous part of a script towards its timeout', async () => {
+      // Arrange: logging takes most of the time, before the script awaits
+      vi.useFakeTimers();
+      log.mockImplementationOnce(() => (clock.offset += 4900));
+      try {
+        // Act
+        const done = run(`console.log('busy'); await new Promise(() => {});`);
+        await vi.advanceTimersByTimeAsync(100);
+        await done;
+      } finally {
+        vi.useRealTimers();
+        clock.offset = 0;
+      }
+
+      // Assert
+      expect(log).toHaveBeenLastCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: ['The script did not finish within 5 seconds.'],
+      });
+    });
+
+    it('should report the line of an error in the script', async () => {
+      // Act
+      await run(`\nthrow new Error('x');`);
+
+      // Assert
+      const [[{ args }]] = log.mock.calls;
+      expect((args[0] as Error).stack).toMatch(/:2:\d+/);
+    });
+
+    it('should not hold the collection queue while the script awaits', async () => {
+      // Act
+      await run(`await null; trufos.setCollectionVariable('a', '1');`);
+
+      // Assert: the model is read before the script and only changed after it
+      expect(mockState.collectionState.read).toHaveBeenCalledOnce();
+      expect(mockState.collectionState.applyTo).toHaveBeenCalledOnce();
+      expect(mockState.collectionState.read).toHaveBeenCalledBefore(
+        mockState.collectionState.applyTo
       );
     });
 
-    it('should allow script to set named environment variables with VariableObject', async () => {
-      // Arrange
-      const code = `
-        trufos.setEnvironmentVariable('baseUrl', { value: 'http://localhost:5000', description: 'Updated URL' }, 'dev');
-        trufos.setEnvironmentVariable('newVar', { value: 'test', description: 'New env var' }, 'dev');
-      `;
+    it('should keep variables changed while the script awaited', async () => {
+      // Arrange: the script waits for a callback the test calls
+      const executing = run(`await new Promise((resolve) => console.log(resolve));
+        trufos.setCollectionVariable('a', '1');`);
+      await vi.waitFor(() => expect(log).toHaveBeenCalled());
+      const [[{ args }]] = log.mock.calls;
+      log.mockClear();
 
-      // Act
-      await service.executeScript(code, ScriptType.PRE_REQUEST, log, mockState.model());
+      // Act: the user changes another variable meanwhile
+      const model = mockState.model();
+      mockState.ref.model = {
+        ...model,
+        collection: {
+          ...model.collection,
+          variables: { ...model.collection.variables, b: { value: '2' } },
+        },
+      };
+      (args[0] as () => void)();
+      await executing;
 
       // Assert
-      expect(mockState.model().collection.environments.dev.variables.baseUrl.value).toBe(
-        'http://localhost:5000'
-      );
-      expect(mockState.model().collection.environments.dev.variables.baseUrl.description).toBe(
-        'Updated URL'
-      );
-      expect(mockState.model().collection.environments.dev.variables.newVar.value).toBe('test');
-      expect(mockState.model().collection.environments.dev.variables.newVar.description).toBe(
-        'New env var'
-      );
+      expect(log).not.toHaveBeenCalled();
+      expect(mockState.model().collection.variables.a?.value).toBe('1');
+      expect(mockState.model().collection.variables.b?.value).toBe('2');
     });
   });
 
-  describe('executeScript(, ScriptType.PRE_REQUEST) - applying changed variables', () => {
-    it('should apply one command when collection variables are set', async () => {
-      await service.executeScript(
-        `
-        trufos.setCollectionVariable('a', '1');
-        trufos.setCollectionVariable('b', '2');
-      `,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      expect(mockState.collectionState.apply).toHaveBeenCalledOnce();
-      expect(mockState.collectionState.apply).toHaveBeenCalledWith({
-        type: CommandType.UPDATE_COLLECTION,
-        changes: {
-          variables: expect.objectContaining({ a: { value: '1' }, b: { value: '2' } }),
-        },
+  describe('executeScript() - collection changed while the script ran', () => {
+    it.each([
+      ['set variables', `trufos.setCollectionVariable('a', '1');`],
+      ['set no variables', ''],
+    ])('should report the same for a script that %s', async (_, code) => {
+      // Arrange: the script waits for a callback the test calls
+      const executing = run(`await new Promise((resolve) => console.log(resolve));\n${code}`, {
+        type: ScriptType.POST_RESPONSE,
+        http: withResponse,
       });
-    });
+      await vi.waitFor(() => expect(log).toHaveBeenCalled());
+      const [[{ args }]] = log.mock.calls;
 
-    it('should apply one command when an environment variable is set', async () => {
-      await service.executeScript(
-        `trufos.setEnvironmentVariable('baseUrl', 'http://localhost:9000');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      expect(mockState.collectionState.apply).toHaveBeenCalledOnce();
-      expect(mockState.collectionState.apply).toHaveBeenCalledWith({
-        type: CommandType.UPDATE_COLLECTION,
-        changes: {
-          environments: { dev: { variables: { baseUrl: { value: 'http://localhost:9000' } } } },
-        },
-      });
-    });
-
-    it('should not apply anything when no variables are set', async () => {
-      await service.executeScript(
-        `const x = 1 + 1;`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      expect(mockState.collectionState.apply).not.toHaveBeenCalled();
-    });
-
-    it('should not apply anything when setting a variable of a missing environment', async () => {
-      await service.executeScript(
-        `trufos.setEnvironmentVariable('a', 'b', 'missing');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      expect(mockState.collectionState.apply).not.toHaveBeenCalled();
-    });
-
-    it('should report a variable change from a callback after the script finished instead of applying it', async () => {
-      // Act
-      await service.executeScript(
-        "Promise.resolve().then(() => trufos.setCollectionVariable('late', 'value'))",
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-      await new Promise((resolve) => setImmediate(resolve));
+      // Act: another collection is opened meanwhile
+      const model = mockState.model();
+      mockState.ref.model = { ...model, collection: { ...model.collection, id: 'other' } };
+      (args[0] as () => void)();
 
       // Assert
-      expect(mockState.collectionState.apply).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
+      await expect(executing).rejects.toBeInstanceOf(ScriptCollectionChangedError);
+      await expect(executing).rejects.toMatchObject({ reason: 'variables-discarded' });
     });
 
-    it('should not run the script when another collection was opened meanwhile', async () => {
+    it('should report a script that was not run', async () => {
       // Arrange
       const { collection } = mockState.model();
       const closed = { ...mockState.model(), collection: { ...collection, id: 'closed' } };
 
       // Act & Assert
-      await expect(
-        service.executeScript(
-          `console.log('ran'); trufos.setCollectionVariable('a', 'b');`,
-          ScriptType.POST_RESPONSE,
-          log,
-          closed
-        )
-      ).rejects.toBeInstanceOf(mockState.CollectionChangedError);
-      expect(mockState.collectionState.apply).not.toHaveBeenCalled();
-      expect(log).not.toHaveBeenCalled();
-    });
-
-    it('should return the model the script left behind', async () => {
-      // Act
-      const model = await service.executeScript(
-        `trufos.setCollectionVariable('a', 'b');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      // Assert
-      expect(model.collection.variables.a).toEqual({ value: 'b' });
-    });
-
-    it('should let a script read its own writes without modifying the frozen model', async () => {
-      // Arrange
-      const frozen = freeze(structuredClone(mockState.model().collection), true);
-      mockState.model().collection = frozen;
-
-      // Act
-      await expectNoError(
-        service,
-        `
-        trufos.setCollectionVariable('testVar', 'changed');
-        if (trufos.getCollectionVariable('testVar') !== 'changed') throw new Error('not changed');
-        trufos.setEnvironmentVariable('baseUrl', 'changed');
-        if (trufos.getEnvironmentVariable('baseUrl') !== 'changed') throw new Error('not changed');
-      `
-      );
-
-      // Assert
-      expect(frozen.variables.testVar.value).toBe('testValue');
-      expect(mockState.model().collection.variables.testVar.value).toBe('changed');
-      expect(mockState.model().collection.environments.dev.variables.baseUrl.value).toBe('changed');
-    });
-
-    it('should apply variables and environments with a single command', async () => {
-      // Act
-      await service.executeScript(
-        `
-        trufos.setCollectionVariable('a', '1');
-        trufos.setEnvironmentVariable('b', '2');
-      `,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
-
-      // Assert
-      expect(mockState.collectionState.apply).toHaveBeenCalledOnce();
-      expect(mockState.collectionState.apply).toHaveBeenCalledWith({
-        type: CommandType.UPDATE_COLLECTION,
-        changes: {
-          variables: expect.objectContaining({ a: { value: '1' } }),
-          environments: {
-            dev: { variables: expect.objectContaining({ b: { value: '2' } }) },
-          },
-        },
-      });
-    });
-
-    it('should wait for the variables to be applied', async () => {
-      // Arrange
-      let persist!: () => void;
-      mockState.collectionState.apply.mockReturnValueOnce(
-        new Promise<void>((resolve) => (persist = resolve))
-      );
-      const done = vi.fn();
-
-      // Act
-      const executing = service
-        .executeScript(
-          `trufos.setCollectionVariable('a', 'b');`,
-          ScriptType.PRE_REQUEST,
-          log,
-          mockState.model()
-        )
-        .then(done);
-      await new Promise((resolve) => setImmediate(resolve));
-
-      // Assert
-      expect(persist).toBeDefined();
-      expect(done).not.toHaveBeenCalled();
-      persist();
-      await executing;
-      expect(done).toHaveBeenCalled();
-      expect(log).not.toHaveBeenCalled();
-    });
-
-    it('should only log a failure to write the variables to disk to the app log', async () => {
-      // Arrange
-      const error = vi.spyOn(logger, 'error');
-      mockState.collectionState.apply.mockRejectedValueOnce(new Error('disk full'));
-
-      const before = mockState.model();
-
-      // Act
-      const model = await service.executeScript(
-        `trufos.setCollectionVariable('a', 'b');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        before
-      );
-      await new Promise((resolve) => setImmediate(resolve));
-
-      // Assert
-      expect(model).toBe(before);
-      expect(log).not.toHaveBeenCalled();
-      expect(error).toHaveBeenCalled();
+      await expect(run('', { model: closed })).rejects.toMatchObject({ reason: 'not-run' });
     });
   });
 
@@ -608,12 +315,7 @@ describe('ScriptingService', () => {
       // Arrange
 
       // Act - First script: define a global variable
-      await service.executeScript(
-        'globalVar = 42;',
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run('globalVar = 42;');
 
       // Second script: try to access the variable from the first script
       const accessCode = `
@@ -623,7 +325,7 @@ describe('ScriptingService', () => {
       `;
 
       // Assert - Each execution gets a fresh context
-      await expectNoError(service, accessCode);
+      await expectNoError(accessCode);
     });
   });
 
@@ -632,7 +334,7 @@ describe('ScriptingService', () => {
       // Arrange
 
       // Act & Assert
-      await expectNoError(service, '');
+      await expectNoError('');
     });
 
     it('should handle script with only comments', async () => {
@@ -644,37 +346,27 @@ describe('ScriptingService', () => {
       `;
 
       // Act & Assert
-      await expectNoError(service, code);
+      await expectNoError(code);
     });
 
     it('should allow same const variable names in different script executions', async () => {
       // Arrange
 
       // Act - First script: declare a const variable
-      await service.executeScript(
-        'const key = "counter";',
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run('const key = "counter";');
 
       // Second script: declare same const variable - should NOT throw "already declared" error
       const secondCode = `const key = "counter";`;
 
       // Assert - Should not throw because each execution gets a fresh context
-      await expectNoError(service, secondCode);
+      await expectNoError(secondCode);
     });
 
     it('should provide fresh trufos API in each script execution', async () => {
       // Arrange
 
       // Act - First script: use trufos API
-      await service.executeScript(
-        `trufos.setCollectionVariable('counter', '1');`,
-        ScriptType.PRE_REQUEST,
-        log,
-        mockState.model()
-      );
+      await run(`trufos.setCollectionVariable('counter', '1');`);
 
       // Verify the collection variable was set
       expect(mockState.model().collection.variables.counter.value).toBe('1');
@@ -686,7 +378,7 @@ describe('ScriptingService', () => {
       `;
 
       // Assert
-      await expectNoError(service, secondCode);
+      await expectNoError(secondCode);
       expect(mockState.model().collection.variables.counter.value).toBe('2');
     });
   });

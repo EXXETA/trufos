@@ -158,6 +158,8 @@ a PR. Vitest does not type-check, so type errors only show up in `yarn typecheck
 
 - Write tests using **Vitest** and **@testing-library/react**.
 - Place test files next to the source file or in `__tests__/` subdirectories.
+- Put helpers that several test files share into a `*.test-helpers.ts` file. Like test files, it
+  is excluded from the source fingerprint and the coverage.
 - Mock Electron APIs and IPC calls when testing renderer components.
 - Cover edge cases, error states, and async behaviour.
 

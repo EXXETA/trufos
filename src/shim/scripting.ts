@@ -14,14 +14,90 @@ export enum ScriptType {
  */
 export type ScriptConsole = Pick<Console, 'log' | 'info' | 'debug' | 'warn' | 'error'>;
 
+/** Headers by lower-case name. A header sent or received more than once has an array of values. */
+export type ScriptHeaders = Readonly<Record<string, string | readonly string[]>>;
+
+/** The request a script runs for. */
+export interface ScriptRequest {
+  /** The HTTP method, e.g. `GET`. */
+  readonly method: string;
+
+  /**
+   * The URL. In pre-request scripts as defined, with its variables unresolved, e.g.
+   * `{{baseUrl}}/login`, as they are resolved after the script. In post-response scripts as sent.
+   */
+  readonly url: string;
+
+  /**
+   * The headers. In pre-request scripts the own and inherited headers as defined, without the
+   * headers Trufos sets itself, e.g. the authorization. In post-response scripts as sent.
+   */
+  readonly headers: ScriptHeaders;
+
+  /**
+   * Reads the text body. In pre-request scripts as defined, in post-response scripts as sent.
+   * @returns the body, or `undefined` if the request has no text body, e.g. a file or form data
+   * @throws if the body is larger than 5 MB
+   */
+  text(): Promise<string | undefined>;
+
+  /**
+   * Reads the text body and parses it as JSON.
+   * @throws if the request has no text body, it is not valid JSON or larger than 5 MB
+   */
+  json(): Promise<unknown>;
+}
+
+/** The response a post-response script runs for. */
+export interface ScriptResponse {
+  /** The status code, e.g. `200`. */
+  readonly status: number;
+
+  /** The status message, e.g. `OK`. */
+  readonly statusText: string;
+
+  /** The headers as received. */
+  readonly headers: ScriptHeaders;
+
+  /** The time in milliseconds until the response was received. */
+  readonly duration: number;
+
+  /** The size of the body in bytes. */
+  readonly size: number;
+
+  /**
+   * Reads the body as UTF-8 text.
+   * @throws if the body is larger than 5 MB
+   */
+  text(): Promise<string>;
+
+  /**
+   * Reads the body and parses it as JSON.
+   * @throws if the body is not valid JSON or larger than 5 MB
+   */
+  json(): Promise<unknown>;
+}
+
 /**
  * The globals scripts can use beyond the standard ones. The script editor gets its type
- * declarations generated from this interface (see `forge.config.ts`).
+ * declarations generated from this interface (see `tools/scripting-api-declarations.ts`).
  */
 export interface GlobalScriptingApi {
   readonly trufos: {
     /** The current version of the app. */
     readonly version: string;
+
+    /** The request the script runs for. */
+    readonly request: ScriptRequest;
+
+    /**
+     * The response of the request, or `undefined` in pre-request scripts.
+     * @example
+     * // Store the token of a login response
+     * const { token } = await trufos.response.json();
+     * trufos.setEnvironmentVariable('token', { value: token, secret: true });
+     */
+    readonly response: ScriptResponse | undefined;
 
     /**
      * Get a variable from the current collection.
