@@ -9,7 +9,7 @@ import {
   PluginPermissionText,
 } from './manifest';
 
-const MINIMAL_MANIFEST = { id: 'postman', name: 'Postman', version: '1.0.0', engine: '^1.0.0' };
+const MINIMAL_MANIFEST = { id: 'postman', name: 'Postman', version: '1.0.0', engine: '^2.0.0' };
 
 describe('PluginManifest', () => {
   it('fills in the defaults of a minimal manifest', () => {
@@ -30,6 +30,27 @@ describe('PluginManifest', () => {
     expect(manifest.contributes.importers).toEqual([
       { id: 'collection', name: 'Postman', source: 'file', extensions: [] },
     ]);
+  });
+
+  it('fills in the defaults of an exporter', () => {
+    const manifest = PluginManifest.parse({
+      ...MINIMAL_MANIFEST,
+      contributes: { exporters: [{ id: 'collection', name: 'Postman' }] },
+    });
+
+    expect(manifest.contributes.exporters).toEqual([
+      { id: 'collection', name: 'Postman', target: 'file', extensions: [], options: [] },
+    ]);
+  });
+
+  it('rejects duplicate option IDs of an exporter', () => {
+    const option = { id: 'token', type: 'secret', label: 'Token' };
+    const result = PluginManifest.safeParse({
+      ...MINIMAL_MANIFEST,
+      contributes: { exporters: [{ id: 'x', name: 'X', options: [option, option] }] },
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it.each(['Postman', '1postman', 'post_man', 'post.man', ''])('rejects the ID "%s"', (id) => {

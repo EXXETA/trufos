@@ -4,6 +4,8 @@ import type {
   CollectionExporter,
   CollectionImporter,
   PluginActivate,
+  PluginBodies,
+  PluginCollectionReader,
   PluginFileSystem,
 } from 'shim/plugin';
 
@@ -26,16 +28,36 @@ function titleImporter(fs: PluginFileSystem): CollectionImporter {
   };
 }
 
-/** Writes a JSON file with the directory of the exported collection. */
-function titleExporter(fs: PluginFileSystem): CollectionExporter {
+/**
+ * Writes a JSON file with the title of the exported collection, the value of its `note` option and
+ * the title and text body of each of its top-level requests. Folders are skipped with a warning.
+ */
+function titleExporter(
+  fs: PluginFileSystem,
+  collection: PluginCollectionReader,
+  bodies: PluginBodies
+): CollectionExporter {
   return {
-    async exportCollection(dirPath: string, targetPath: string): Promise<void> {
-      await fs.writeFile(targetPath, JSON.stringify({ dirPath }));
+    async exportCollection(dirPath, targetPath, options, reportWarning): Promise<void> {
+      const { title, children } = await collection.read(dirPath, options);
+      const requests = [];
+      for (const child of children) {
+        if (child.type === 'folder') {
+          reportWarning({ message: 'Folders are not exported', itemName: child.title });
+          continue;
+        }
+        const body = await bodies.openRequestBody(child.dirPath);
+        requests.push({ title: child.title, body: body && (await new Response(body).text()) });
+      }
+      await fs.writeFile(
+        targetPath,
+        JSON.stringify({ title, note: options.settings.note, requests })
+      );
     },
   };
 }
 
 export const activate: PluginActivate = (host) => ({
   importers: { title: titleImporter(host.fs) },
-  exporters: { title: titleExporter(host.fs) },
+  exporters: { title: titleExporter(host.fs, host.collection, host.bodies) },
 });

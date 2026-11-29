@@ -18,17 +18,23 @@ const AES_256 = 3;
  * Exports a Trufos collection as a `.zip` archive. The collection is walked into a saved-only
  * snapshot (drafts are never part of it) and serialized through the persistence layer's canonical
  * entry layout, so the archive always matches the current on-disk format. Entries are streamed
- * sequentially, never buffering the whole collection. When a password is provided, the archive is
- * encrypted with AES-256.
+ * sequentially, never buffering the whole collection. When the `password` option is set, the
+ * archive is encrypted with AES-256, see `BUILT_IN_EXPORTERS`.
  *
  * Secrets are excluded by default. When `includeSecrets` is set, each node's secrets are written
  * into the archive as portable plaintext JSON (independent of the password option).
+ *
+ * It is built in rather than a plugin, because it writes the persistence layer's own format, see
+ * the plugin architecture.
  */
 export class ZipExporter implements CollectionExporter {
   public async exportCollection(
     dirPath: string,
     targetPath: string,
-    { includeSecrets = false, password }: ExportOptions = {}
+    { includeSecrets, settings: { password } }: ExportOptions = {
+      includeSecrets: false,
+      settings: {},
+    }
   ): Promise<void> {
     const snapshot = await PersistenceService.instance.walkCollection(dirPath);
 

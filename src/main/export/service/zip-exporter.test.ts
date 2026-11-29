@@ -1,67 +1,25 @@
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
-import type { ExportOptions } from 'shim/plugin';
-import { Collection } from 'shim/objects/collection';
-import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
-import { RequestMethod } from 'shim/objects/request-method';
 import { ScriptType } from 'shim/scripting';
-import { USER_DATA_DIR } from 'main/util/fs-util';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { CollectionSnapshot, RequestSnapshot } from 'main/persistence/service/snapshot';
+import { createPersistedCollection, getExampleRequest } from './export.test-helpers';
 import { ZipExporter } from './zip-exporter';
 
 const persistenceService = PersistenceService.instance;
 
-function getExampleCollection(): Collection {
-  return {
-    id: randomUUID(),
-    type: 'collection',
-    lastModified: Date.now(),
-    title: 'my collection',
-    isDefault: false,
-    children: [],
-    variables: {},
-    environments: {},
-    dirPath: path.join(USER_DATA_DIR, 'collections', randomUUID()),
-  };
-}
-
-function getExampleRequest(parentId: string, title = 'request'): TrufosRequest {
-  return {
-    id: randomUUID(),
-    url: { base: 'https://example.com', query: [] },
-    headers: [],
-    type: 'request',
-    lastModified: Date.now(),
-    title,
-    draft: false,
-    parentId,
-    method: RequestMethod.GET,
-    body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-  };
-}
-
-/** Creates and persists a simple collection with one request (with body) via the persistence layer. */
-async function createPersistedCollection() {
-  const collection = getExampleCollection();
-  const request = getExampleRequest(collection.id, 'my request');
-  collection.children.push(request);
-  await fs.mkdir(collection.dirPath, { recursive: true });
-  await persistenceService.saveCollection(collection, true);
-  await persistenceService.saveRequestInfo(request);
-  await persistenceService.writeTextBody(request, 'hello world');
-  return { collection, request };
-}
-
 /** Exports the given collection directory to a temporary zip and returns the raw archive bytes. */
-async function exportToZip(collectionDir: string, options?: ExportOptions): Promise<Uint8Array> {
+async function exportToZip(
+  collectionDir: string,
+  { includeSecrets = false, password }: { includeSecrets?: boolean; password?: string } = {}
+): Promise<Uint8Array> {
   const targetPath = path.join(await fs.mkdtemp(path.join(tmpdir(), 'export-out-')), 'export.zip');
-  await new ZipExporter().exportCollection(collectionDir, targetPath, options);
+  const settings: Record<string, string> = password === undefined ? {} : { password };
+  await new ZipExporter().exportCollection(collectionDir, targetPath, { includeSecrets, settings });
   return new Uint8Array(await fs.readFile(targetPath));
 }
 
@@ -183,6 +141,7 @@ describe('ZipExporter', () => {
       children: [
         {
           ...getExampleRequest(collection.id, 'boom'),
+          dirPath: path.join(collection.dirPath, 'boom'),
           getBodyContent: async (): Promise<Readable> => {
             throw new Error('boom');
           },

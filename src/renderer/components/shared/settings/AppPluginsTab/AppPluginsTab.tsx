@@ -41,7 +41,7 @@ function describePermission(permission: PluginPermission): PermissionInfo {
       // the host does not limit a plugin to the file area of its permission yet
       return { label: 'Access any file on your computer', icon: FolderOpen };
     case PluginPermissionScope.SECRETS:
-      return { label: 'Store its own secrets', icon: KeyRound };
+      return { label: 'Read the secrets you include in an export', icon: KeyRound };
     case PluginPermissionScope.NETWORK:
       return { label: `Connect to ${permission.value}`, icon: Globe, external: true };
     case PluginPermissionScope.EXEC:

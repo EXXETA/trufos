@@ -10,6 +10,7 @@ import { AppSettings } from 'shim/app-settings';
 import {
   MainProcessEvent,
   type CurlOptions,
+  type ExportResult,
   type IpcResult,
   type OAuth2Endpoints,
 } from 'shim/event-service';
@@ -249,9 +250,9 @@ export class MainEventService implements IEventService {
     dirPath: string,
     targetPath: string,
     strategy: ExportStrategy,
-    options?: ExportOptions
-  ) {
-    await exportService.exportCollection(dirPath, targetPath, strategy, options);
+    options: ExportOptions
+  ): Promise<ExportResult> {
+    return await exportService.exportCollection(dirPath, targetPath, strategy, options);
   }
 
   async downloadBody(bodyId: string): Promise<string | null> {

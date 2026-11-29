@@ -1,4 +1,7 @@
 import type { Collection } from '../objects/collection';
+import type { Folder } from '../objects/folder';
+import type { TrufosRequest } from '../objects/request';
+import type { ScriptType } from '../scripting';
 
 /** A problem with a part of an imported collection that was skipped or imported partially. */
 export interface ImportWarning {
@@ -8,14 +11,51 @@ export interface ImportWarning {
   itemType?: string;
 }
 
+/** A problem with a part of an exported collection that was skipped or exported partially. */
+export interface ExportWarning {
+  message: string;
+  itemName?: string;
+  itemType?: string;
+}
+
+/** What the user chose for an export. */
 export interface ExportOptions {
-  /** When set, the archive is encrypted with AES-256 using this password. */
-  password?: string;
   /**
-   * When true, each object's secrets (secret variables and auth) are decrypted from their
-   * `.secrets.bin` file and written into the archive as plaintext JSON. Independent of `password`.
+   * Whether the user chose to export the secrets. An exporter passes it on to
+   * {@link PluginCollectionReader.read}.
    */
-  includeSecrets?: boolean;
+  includeSecrets: boolean;
+  /**
+   * The values of the options of the exporter the user filled in, by the ID of the option, see
+   * `ExportOptionContribution`. An option the user left empty has no entry.
+   */
+  settings: Readonly<Record<string, string>>;
+}
+
+/**
+ * A saved request of a collection read with {@link PluginCollectionReader.read}. Its text body is
+ * not part of it, it is opened with {@link PluginBodies.openRequestBody}.
+ */
+export interface ExportedRequest extends Omit<TrufosRequest, 'draft'> {
+  /** The directory of the request, to open its body with {@link PluginBodies.openRequestBody}. */
+  dirPath: string;
+  /** The scripts of the request by their type. A request without a script has no entry for it. */
+  scripts: Partial<Record<ScriptType, string>>;
+}
+
+export type ExportedChild = ExportedFolder | ExportedRequest;
+
+export interface ExportedFolder extends Omit<Folder, 'children'> {
+  children: ExportedChild[];
+}
+
+/**
+ * The saved state of a collection: drafts are not part of it. Secrets, i.e. auth and secret
+ * variables, are only part of it if they were asked for and the plugin declares the `secrets`
+ * permission.
+ */
+export interface ExportedCollection extends Omit<Collection, 'children'> {
+  children: ExportedChild[];
 }
 
 export interface CollectionImporter {
@@ -31,14 +71,23 @@ export interface CollectionImporter {
   ): Promise<Collection>;
 }
 
+/** Writes a collection in another format. */
 export interface CollectionExporter {
   /**
    * Exports the collection at the given directory to the given target path.
-   * @param dirPath the collection directory to read from
-   * @param targetPath the file or directory to write the export to
-   * @param options optional export settings (e.g. a password to encrypt the archive)
+   * @param dirPath the directory of the collection, to read it with `host.collection`
+   * @param targetPath the file or directory to write the export to, depending on the `target` of
+   * the contribution
+   * @param options what the user chose for the export
+   * @param reportWarning receives the problems of this export. Exports can run concurrently, so an
+   * exporter keeps nothing about an export in its own state.
    */
-  exportCollection(dirPath: string, targetPath: string, options?: ExportOptions): Promise<void>;
+  exportCollection(
+    dirPath: string,
+    targetPath: string,
+    options: ExportOptions,
+    reportWarning: (warning: ExportWarning) => void
+  ): Promise<void>;
 }
 
 /** Writes to the log of the app. Every message is marked with the ID of the plugin. */
@@ -90,6 +139,33 @@ export interface PluginFileSystem {
   ): Promise<void>;
 }
 
+/** Reads collections. Granted by a permission of the `collection` scope. */
+export interface PluginCollectionReader {
+  /**
+   * Loads the saved state of the collection at the given directory, with the info files migrated
+   * to the current version. Every call reads the collection again and returns a new tree.
+   * @param dirPath the directory of the collection
+   * @param options `includeSecrets` includes the secrets if the plugin declares the `secrets`
+   * permission. Without it, they are left out silently.
+   */
+  read(
+    dirPath: string,
+    options?: Partial<Pick<ExportOptions, 'includeSecrets'>>
+  ): Promise<ExportedCollection>;
+}
+
+/** Reads request bodies. Granted by the `bodies:read` permission. */
+export interface PluginBodies {
+  /**
+   * Opens the saved text body of a request. Bodies can be large, so they are only streamed. A
+   * plugin consumes or cancels every stream it opens.
+   * @param requestDirPath the directory of the request, see {@link ExportedRequest.dirPath}
+   * @returns the body, or undefined if the request has no text body
+   * @throws if the directory holds no request
+   */
+  openRequestBody(requestDirPath: string): Promise<ReadableStream<Uint8Array> | undefined>;
+}
+
 /**
  * What a plugin gets from the app when it is activated. Every call takes and returns plain data,
  * so the host can be moved behind a process boundary later. The host itself is a capability
@@ -109,6 +185,10 @@ export interface PluginHost {
   readonly log: PluginLogger;
   /** Needs `fs:collection` or `fs:pick`. */
   readonly fs: PluginFileSystem;
+  /** Needs `collection:read`. */
+  readonly collection: PluginCollectionReader;
+  /** Needs `bodies:read`. */
+  readonly bodies: PluginBodies;
 }
 
 /**

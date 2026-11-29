@@ -25,6 +25,7 @@ function makeRequestSnapshot(
     headers: [],
     body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
     draft: false,
+    dirPath: '/collection/request',
     getBodyContent: async () => undefined,
     getScriptContent: async () => undefined,
     ...overrides,

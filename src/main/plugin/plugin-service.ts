@@ -18,11 +18,13 @@ import {
   type PluginLogger,
   type PluginsSnapshot,
   PluginManifest,
+  PluginPermissionScope,
   type QualifiedId,
   qualifyId,
   splitQualifiedId,
 } from 'shim/plugin';
 import { BUNDLED_PLUGINS, type BundledPlugin } from './bundled-plugins';
+import { declares } from 'shim/plugin/permissions';
 import { createPluginHost, createPluginLogger } from './plugin-host';
 
 export const VERSION = new SemVer(1, 0, 0);
@@ -129,7 +131,12 @@ export class PluginService extends EventEmitter<PluginServiceEvents> implements 
     });
     return {
       importers: manifests.flatMap((m) => m.contributes.importers.map((c) => index(m, c))),
-      exporters: manifests.flatMap((m) => m.contributes.exporters.map((c) => index(m, c))),
+      exporters: manifests.flatMap((m) =>
+        m.contributes.exporters.map((c) => ({
+          ...index(m, c),
+          canExportSecrets: declares(m.permissions, PluginPermissionScope.SECRETS),
+        }))
+      ),
     };
   }
 
@@ -183,8 +190,10 @@ export class PluginService extends EventEmitter<PluginServiceEvents> implements 
     if (resolved === undefined) return undefined;
     const { plugin, implementation: exporter } = resolved;
     return {
-      exportCollection: (dirPath, targetPath, options) =>
-        this.guard(plugin, () => exporter.exportCollection(dirPath, targetPath, options)),
+      exportCollection: (dirPath, targetPath, options, reportWarning) =>
+        this.guard(plugin, () =>
+          exporter.exportCollection(dirPath, targetPath, options, reportWarning)
+        ),
     };
   }
 
