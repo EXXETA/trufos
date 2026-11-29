@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  newQuickJSWASMModuleFromVariant,
-  type QuickJSContext,
-  type QuickJSWASMModule,
-} from 'quickjs-emscripten-core';
+import { newQuickJSWASMModuleFromVariant, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import debugVariant from '@jitl/quickjs-ng-wasmfile-debug-sync';
 import type { ScriptLogger } from 'main/network/service/request-recorder';
 import { ScriptType } from 'shim/scripting';
@@ -53,20 +49,20 @@ function responseSource(overrides: Partial<ScriptResponseSource> = {}): ScriptRe
 
 describe('createScriptingApi()', () => {
   let runtime: ScriptRuntime;
-  let context: QuickJSContext;
+  let disposed = true;
   let variables: ScriptVariables;
   const log = vi.fn<ScriptLogger>();
 
   /** Replaces the runtime of the test with one of the given engine. */
   async function useRuntime(module?: QuickJSWASMModule): Promise<void> {
-    if (context?.alive) runtime.dispose();
+    if (!disposed) dispose();
     runtime = await ScriptRuntime.create({
       timeoutMs: 5000,
       memoryLimit: 64 * 1024 * 1024,
       stackSize: 256 * 1024,
       module,
     });
-    context = runtime.context;
+    disposed = false;
   }
 
   /** Replaces the runtime of the test with one of the debug build, which aborts on leaked objects. */
@@ -77,7 +73,7 @@ describe('createScriptingApi()', () => {
   /** Expects the runtime to dispose without objects of the script still alive. */
   function expectDisposedWithoutLeaks(): void {
     const errors = vi.spyOn(logger, 'error');
-    runtime.dispose();
+    dispose();
     expect(errors).not.toHaveBeenCalled();
   }
 
@@ -94,21 +90,19 @@ describe('createScriptingApi()', () => {
     );
   }
 
+  /** Disposes the runtime of the test. */
+  function dispose(): void {
+    disposed = true;
+    runtime.dispose();
+  }
+
   /** Runs guest code as the body of an async function and returns what it returns. */
-  async function evalAsync(code: string): Promise<unknown> {
-    const promise = context.unwrapResult(context.evalCode(`(async () => {${code}\n})()`));
-    const settled = context.resolvePromise(promise);
-    promise.dispose();
-    context.runtime.executePendingJobs().dispose();
-    const result = await settled;
-    if (result.error) {
-      const error = context.dump(result.error);
-      result.error.dispose();
-      throw error;
-    }
-    const value: unknown = context.dump(result.value);
-    result.value.dispose();
-    return value;
+  function evalAsync(code: string): Promise<unknown> {
+    let result: unknown;
+    runtime.expose({ __return: (value: unknown) => (result = value) });
+    return runtime
+      .run(`__return(await (async () => {${code}\n})());`, 'test.js')
+      .then(() => result);
   }
 
   beforeEach(async () => {
@@ -118,7 +112,7 @@ describe('createScriptingApi()', () => {
   });
 
   afterEach(() => {
-    if (context.alive) runtime.dispose();
+    if (!disposed) dispose();
   });
 
   it('should provide the method, URL and headers of the request', async () => {
@@ -385,13 +379,13 @@ describe('createScriptingApi()', () => {
         text: () => new Promise<string>((resolve) => (finish = resolve)),
       }),
     });
-    const promise = context.unwrapResult(context.evalCode('trufos.request.text()'));
-    promise.dispose();
+    const running = evalAsync('await trufos.request.text();');
     const rejections = vi.fn();
     process.on('unhandledRejection', rejections);
 
     // Act
-    runtime.dispose();
+    dispose();
+    await expect(running).rejects.toThrow('The script was stopped.');
     finish('late');
     await new Promise((resolve) => setImmediate(resolve));
     process.off('unhandledRejection', rejections);
@@ -414,10 +408,11 @@ describe('createScriptingApi()', () => {
     // Arrange
     await useDebugRuntime();
     install({ request: requestSource({ text: () => new Promise<string>(() => {}) }) });
-    context.unwrapResult(context.evalCode('trufos.request.text()')).dispose();
+    const running = evalAsync('await trufos.request.text();');
 
     // Act & Assert
     expectDisposedWithoutLeaks();
+    await expect(running).rejects.toThrow('The script was stopped.');
   });
 
   it('should not leak handles', async () => {

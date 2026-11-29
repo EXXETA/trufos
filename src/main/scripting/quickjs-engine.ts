@@ -9,7 +9,7 @@ import {
 } from 'quickjs-emscripten-core';
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync';
 import { getSteadyTimestamp, raceTimeout } from 'main/util/time-util';
-import { QuickJSValues } from './quickjs-values';
+import { nameAndMessage, QuickJSValues } from './quickjs-values';
 
 let module: Promise<QuickJSWASMModule> | undefined;
 
@@ -52,8 +52,7 @@ export class ScriptTimeoutError extends Error {
  */
 export class ScriptRuntime {
   /** The context the script runs in. */
-  public readonly context: QuickJSContext;
-
+  private readonly context: QuickJSContext;
   private readonly values: QuickJSValues;
   /** The promises handed to the script that the host has not settled yet. */
   private readonly pending = new Set<QuickJSDeferredPromise>();
@@ -136,9 +135,10 @@ export class ScriptRuntime {
 
   /**
    * Disposes the runtime with everything of the script, so callbacks the script left behind never
-   * run and promises the host settles later are ignored.
+   * run and promises the host settles later are ignored. A script that still runs fails.
    */
   public dispose(): void {
+    this.finished.reject(new Error('The script was stopped.'));
     this.script?.dispose();
     this.script = undefined;
     for (const deferred of this.pending) deferred.dispose();
@@ -233,8 +233,7 @@ function enterEngine<T>(call: () => T): T {
  * app, so only its name and message are kept.
  */
 function fromEngine(error: unknown): Error {
-  const { name, message } =
-    error instanceof Error ? error : { name: 'Error', message: String(error) };
+  const { name, message } = nameAndMessage(error);
   const copy = new Error(message);
   copy.name = name;
   copy.stack = `${name}: ${message}`;

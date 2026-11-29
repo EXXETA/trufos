@@ -275,13 +275,13 @@ describe('ScriptingService variables', () => {
 
       // Act
       const executing = ScriptingService.instance
-        .executeScript(
-          `trufos.setCollectionVariable('a', 'b');`,
-          ScriptType.PRE_REQUEST,
+        .executeScript({
+          code: `trufos.setCollectionVariable('a', 'b');`,
+          type: ScriptType.PRE_REQUEST,
           log,
-          mockState.model(),
-          http
-        )
+          model: mockState.model(),
+          http,
+        })
         .then(done);
       await new Promise((resolve) => setImmediate(resolve));
 

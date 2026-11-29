@@ -92,7 +92,7 @@ export function run(
     service?: ScriptingService;
   } = {}
 ): Promise<CollectionModel> {
-  return service.executeScript(code, type, log, model, sources);
+  return service.executeScript({ code, type, log, model, http: sources });
 }
 
 /** Runs a pre-request script and expects it to not report an error. */

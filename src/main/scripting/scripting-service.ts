@@ -29,22 +29,41 @@ const SCRIPT_MEMORY_LIMIT = 128 * 1024 * 1024;
 const SCRIPT_STACK_SIZE = 256 * 1024;
 
 /**
- * Why a script was affected by another collection being opened: it was opened before the script
- * ran, so the script was `not-run`, or while it ran, so its variables were `variables-discarded`.
- */
-export type ScriptCollectionChange = 'not-run' | 'variables-discarded';
-
-/**
  * Thrown if another collection was opened before or while a script ran, see
- * {@link ScriptingService.executeScript}. The caller words what this means for its own context,
- * e.g. whether a request was sent, by its {@link reason}.
+ * {@link ScriptingService.executeScript}. A pre-request script stops its request, while the
+ * response of a post-response script is kept.
  */
 export class ScriptCollectionChangedError extends CollectionChangedError {
-  constructor(public readonly reason: ScriptCollectionChange) {
-    super('Another collection was opened before or while the script ran.');
+  /**
+   * @param type the type of the script
+   * @param change whether the collection was opened before the script, so it was `not-run`, or
+   * while it ran, so its variables were `discarded`
+   */
+  constructor(type: ScriptType, change: 'not-run' | 'discarded') {
+    const script =
+      change === 'not-run'
+        ? `Another collection was opened meanwhile, so the ${type} script was not run.`
+        : `Another collection was opened while the ${type} script ran, so its variables were not saved.`;
+    const request =
+      type === ScriptType.PRE_REQUEST ? 'The request was not sent.' : 'The response is kept.';
+    super(`${script} ${request}`);
     Reflect.setPrototypeOf(this, ScriptCollectionChangedError.prototype);
     this.name = ScriptCollectionChangedError.name;
   }
+}
+
+/** A script to run, see {@link ScriptingService.executeScript}. */
+export interface ScriptRun {
+  /** The source code of the script. */
+  code: string;
+  /** The type of the script, used to label its console output. */
+  type: ScriptType;
+  /** Receives the console output and errors of the script. */
+  log: ScriptLogger;
+  /** The model of the collection the script belongs to. */
+  model: CollectionModel;
+  /** The request and, for post-response scripts, the response the script runs for. */
+  http: ScriptHttpSources;
 }
 
 /**
@@ -63,29 +82,19 @@ export class ScriptingService {
    * `updateCollection` command once it finished, onto the collection as it is then, so the
    * collection can be changed while the script waits. The variables are written to disk before
    * this resolves; a failure to write them is only logged.
-   * @param code the source code of the script
-   * @param type the type of the script, used to label its console output
-   * @param log receives the console output and errors of the script
-   * @param model the model of the collection the script belongs to
-   * @param http the request and, for post-response scripts, the response the script runs for
    * @returns the latest model after the script ran, or the given one if its variables could not be
    * written
-   * @throws a {@link ScriptCollectionChangedError} if another collection was opened: `not-run` if
-   * it was opened before the script, as the script would read and change the variables of that
-   * collection, or `variables-discarded` if it was opened while the script ran
+   * @throws a {@link ScriptCollectionChangedError} if another collection was opened before the
+   * script, as the script would read and change the variables of that collection, or while it ran,
+   * so its variables are discarded
    */
-  public async executeScript(
-    code: string,
-    type: ScriptType,
-    log: ScriptLogger,
-    model: CollectionModel,
-    http: ScriptHttpSources
-  ): Promise<CollectionModel> {
+  public async executeScript(run: ScriptRun): Promise<CollectionModel> {
+    const { type, model } = run;
     const current = await collectionState.read((current) => current);
     if (current.collection.id !== model.collection.id) {
-      throw new ScriptCollectionChangedError('not-run');
+      throw new ScriptCollectionChangedError(type, 'not-run');
     }
-    const operations = await this.runScript(code, type, log, current, http);
+    const operations = await this.runScript({ ...run, model: current });
 
     try {
       // also without variables to apply, so the caller gets the model as it is now
@@ -94,7 +103,7 @@ export class ScriptingService {
       );
     } catch (err) {
       if (err instanceof CollectionChangedError) {
-        throw new ScriptCollectionChangedError('variables-discarded');
+        throw new ScriptCollectionChangedError(type, 'discarded');
       }
       logger.error('Failed to apply the variables changed by a script:', err);
       return model;
@@ -106,13 +115,13 @@ export class ScriptingService {
    * it settles or its deadline passes, and reports its error to the script log.
    * @returns the variables the script set, in order
    */
-  private async runScript(
-    code: string,
-    type: ScriptType,
-    log: ScriptLogger,
-    model: CollectionModel,
-    http: ScriptHttpSources
-  ): Promise<readonly SetVariableOperation[]> {
+  private async runScript({
+    code,
+    type,
+    log,
+    model,
+    http,
+  }: ScriptRun): Promise<readonly SetVariableOperation[]> {
     const variables = new ScriptVariables(model);
     const runtime = await ScriptRuntime.create({
       timeoutMs: this.timeoutMs,

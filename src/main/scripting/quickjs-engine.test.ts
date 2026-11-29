@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { QuickJSRuntime } from 'quickjs-emscripten-core';
 import { getQuickJS, ScriptRuntime } from './quickjs-engine';
 
 describe('getQuickJS()', () => {
@@ -28,7 +29,14 @@ describe('getQuickJS()', () => {
       memoryLimit: 1024 * 1024,
       stackSize: 256 * 1024,
     });
-    runtime.context.newObject(); // never disposed
+    // fails like a runtime with objects of the script still alive
+    const dispose = QuickJSRuntime.prototype.dispose;
+    vi.spyOn(QuickJSRuntime.prototype, 'dispose').mockImplementationOnce(function (
+      this: QuickJSRuntime
+    ) {
+      dispose.call(this);
+      throw new Error('Lifetime not alive');
+    });
     const errors = vi.spyOn(logger, 'error').mockImplementation(() => logger);
 
     // Act

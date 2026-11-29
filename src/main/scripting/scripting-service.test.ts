@@ -467,7 +467,9 @@ describe('ScriptingService', () => {
 
       // Assert
       await expect(executing).rejects.toBeInstanceOf(ScriptCollectionChangedError);
-      await expect(executing).rejects.toMatchObject({ reason: 'variables-discarded' });
+      await expect(executing).rejects.toThrow(
+        'Another collection was opened while the post-response script ran, so its variables were not saved. The response is kept.'
+      );
     });
 
     it('should report a script that was not run', async () => {
@@ -476,7 +478,9 @@ describe('ScriptingService', () => {
       const closed = { ...mockState.model(), collection: { ...collection, id: 'closed' } };
 
       // Act & Assert
-      await expect(run('', { model: closed })).rejects.toMatchObject({ reason: 'not-run' });
+      await expect(run('', { model: closed })).rejects.toThrow(
+        'Another collection was opened meanwhile, so the pre-request script was not run. The request was not sent.'
+      );
     });
   });
 

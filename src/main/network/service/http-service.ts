@@ -19,20 +19,18 @@ import { app } from 'electron';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
 import {
-  type ScriptCollectionChange,
   ScriptCollectionChangedError,
   ScriptingService,
+  type ScriptRun,
 } from 'main/scripting/scripting-service';
-import type { ScriptHttpSources } from 'main/scripting/script-http';
 import { postResponseSources, preRequestSources } from 'main/network/service/script-sources';
 import { groupHeaders, type GroupedHeaders } from 'main/network/service/http-headers';
 import { ScriptType } from 'shim/scripting';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { mapRequestError } from 'main/network/service/request-error';
-import type { RequestRecorder, ScriptLogger } from 'main/network/service/request-recorder';
+import type { RequestRecorder } from 'main/network/service/request-recorder';
 import { copyRequestBody } from 'main/network/service/request-body-copy';
 import {
-  CollectionChangedError,
   CollectionStateService,
   type PreparedRequest,
 } from 'main/collection-state/collection-state-service';
@@ -173,21 +171,12 @@ export class HttpService {
 
     // Everything is resolved after the script, so the variables it sets are used. If the script
     // cannot run or its variables are discarded, the request is not sent.
-    let model: CollectionModel;
-    try {
-      model = await this.runScript(
-        scripts,
-        ScriptType.PRE_REQUEST,
-        recorder.scriptLog,
-        preparedModel,
-        preRequestSources(request, preparedModel, textBody)
-      );
-    } catch (error) {
-      if (!(error instanceof ScriptCollectionChangedError)) throw error;
-      throw new CollectionChangedError(
-        describeCollectionChange(ScriptType.PRE_REQUEST, error.reason)
-      );
-    }
+    const model = await this.runScript(scripts, {
+      type: ScriptType.PRE_REQUEST,
+      log: recorder.scriptLog,
+      model: preparedModel,
+      http: preRequestSources(request, preparedModel, textBody),
+    });
 
     // resolve variables (except in body, which is resolved stream-based during send)
     const url = await this.resolveVariablesInUrl(model, buildUrl(request.url));
@@ -265,12 +254,11 @@ export class HttpService {
     // already, so it is kept even if the script cannot run anymore. The body has no other owner
     // yet, so it cannot be deleted while the script reads it.
     try {
-      await this.runScript(
-        scripts,
-        ScriptType.POST_RESPONSE,
-        recorder.scriptLog,
+      await this.runScript(scripts, {
+        type: ScriptType.POST_RESPONSE,
+        log: recorder.scriptLog,
         model,
-        postResponseSources({
+        http: postResponseSources({
           request,
           url,
           sentHeaders,
@@ -278,13 +266,16 @@ export class HttpService {
           responseData,
           duration,
           responseBody,
-        })
-      );
+        }),
+      });
     } catch (error) {
       if (!(error instanceof ScriptCollectionChangedError)) throw error;
-      const message = describeCollectionChange(ScriptType.POST_RESPONSE, error.reason);
-      logger.warn(message);
-      recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
+      logger.warn(error.message);
+      recorder.scriptLog({
+        script: ScriptType.POST_RESPONSE,
+        level: 'warn',
+        args: [error.message],
+      });
     }
 
     // return a new Response instance
@@ -447,33 +438,15 @@ export class HttpService {
   }
 
   /**
-   * Executes a script of a prepared request, if it has one.
-   * @param sources the request and response the script runs for
+   * Executes the script of the given type of a prepared request, if it has one.
    * @returns the model after the script, see {@link ScriptingService.executeScript}
    */
   private async runScript(
     scripts: PreparedRequest['scripts'],
-    type: ScriptType,
-    log: ScriptLogger,
-    model: CollectionModel,
-    sources: ScriptHttpSources
+    run: Omit<ScriptRun, 'code'>
   ): Promise<CollectionModel> {
-    const script = scripts[type];
-    if (script == null) return model;
-    return await scriptingService.executeScript(script, type, log, model, sources);
+    const code = scripts[run.type];
+    if (code == null) return run.model;
+    return await scriptingService.executeScript({ ...run, code });
   }
-}
-
-/**
- * Says what another collection being opened meant for a script of a request. A pre-request script
- * stops the request, while the response of a post-response script is kept.
- */
-function describeCollectionChange(type: ScriptType, reason: ScriptCollectionChange): string {
-  const script =
-    reason === 'not-run'
-      ? `Another collection was opened meanwhile, so the ${type} script was not run.`
-      : `Another collection was opened while the ${type} script ran, so its variables were not saved.`;
-  const request =
-    type === ScriptType.PRE_REQUEST ? 'The request was not sent.' : 'The response is kept.';
-  return `${script} ${request}`;
 }

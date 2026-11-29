@@ -67,8 +67,8 @@ describe('HttpService scripts', () => {
 
     // Assert
     expect(executeSpy).toHaveBeenCalledTimes(2);
-    expect(executeSpy.mock.calls[0]?.[0]).toEqual(preScript);
-    expect(executeSpy.mock.calls[1]?.[0]).toEqual(postScript);
+    expect(executeSpy.mock.calls[0]?.[0].code).toEqual(preScript);
+    expect(executeSpy.mock.calls[1]?.[0].code).toEqual(postScript);
     expect(recorder.scriptLog).toHaveBeenCalledWith(
       expect.objectContaining({ script: ScriptType.PRE_REQUEST, args: ['pre'] })
     );
@@ -108,7 +108,7 @@ describe('HttpService scripts', () => {
     );
     const executeSpy = vi
       .spyOn(ScriptingService.instance, 'executeScript')
-      .mockImplementation(async (_code, _type, _log, scriptModel) => scriptModel);
+      .mockImplementation(async ({ model: scriptModel }) => scriptModel);
     const prepared = await prepare(request);
 
     // the files of the request change after it was prepared
@@ -120,7 +120,7 @@ describe('HttpService scripts', () => {
     await httpService.fetchAsync(prepared, recorder);
 
     // Assert
-    expect(executeSpy.mock.calls.map(([code]) => code)).toEqual(['pre', 'post']);
+    expect(executeSpy.mock.calls.map(([{ code }]) => code)).toEqual(['pre', 'post']);
     const bodyCopy: BodyCopy | undefined = recorder.sent.mock.calls[0]?.[1];
     await bodyCopy?.done;
     expect(await readText(responseBodyService.openBody(bodyCopy!.id)!)).toEqual('prepared body');
@@ -155,13 +155,13 @@ describe('HttpService scripts', () => {
       description:
         'Another collection was opened meanwhile, so the pre-request script was not run. The request was not sent.',
     });
-    expect(executeSpy).toHaveBeenCalledWith(
-      'pre',
-      ScriptType.PRE_REQUEST,
-      expect.any(Function),
-      closed,
-      expect.objectContaining({ request: expect.any(Object) })
-    );
+    expect(executeSpy).toHaveBeenCalledWith({
+      code: 'pre',
+      type: ScriptType.PRE_REQUEST,
+      log: expect.any(Function),
+      model: closed,
+      http: expect.objectContaining({ request: expect.any(Object) }),
+    });
     expect(dispatchers.get).not.toHaveBeenCalled();
     expect(recorder.sent).not.toHaveBeenCalled();
   });
@@ -174,7 +174,7 @@ describe('HttpService scripts', () => {
       type === ScriptType.PRE_REQUEST ? (Readable.from('pre') as fs.ReadStream) : undefined
     );
     vi.spyOn(ScriptingService.instance, 'executeScript').mockRejectedValue(
-      new ScriptCollectionChangedError('variables-discarded')
+      new ScriptCollectionChangedError(ScriptType.PRE_REQUEST, 'discarded')
     );
     const request: TrufosRequest = {
       id: randomUUID(),
@@ -242,7 +242,7 @@ describe('HttpService scripts', () => {
       type === ScriptType.POST_RESPONSE ? (Readable.from('post') as fs.ReadStream) : undefined
     );
     vi.spyOn(ScriptingService.instance, 'executeScript').mockRejectedValue(
-      new ScriptCollectionChangedError('variables-discarded')
+      new ScriptCollectionChangedError(ScriptType.POST_RESPONSE, 'discarded')
     );
     const request: TrufosRequest = {
       id: randomUUID(),
@@ -281,7 +281,7 @@ describe('HttpService scripts', () => {
     const createSpy = vi.spyOn(responseBodyService, 'create');
     let storedSizeWhenScriptRan: number | undefined;
     vi.spyOn(ScriptingService.instance, 'executeScript').mockImplementation(
-      async (_code, _type, _log, scriptModel) => {
+      async ({ model: scriptModel }) => {
         const id = createSpy.mock.results[0]?.value.id;
         storedSizeWhenScriptRan = id == null ? undefined : responseBodyService.getSize(id);
         return scriptModel;
@@ -561,7 +561,7 @@ describe('HttpService scripts', () => {
       ])
     );
     vi.spyOn(ScriptingService.instance, 'executeScript').mockImplementation(
-      async (_code, type, _log, scriptModel) =>
+      async ({ type, model: scriptModel }) =>
         type === ScriptType.PRE_REQUEST ? scripted : scriptModel
     );
     const request: TrufosRequest = {

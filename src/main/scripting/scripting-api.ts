@@ -1,15 +1,9 @@
 import { z } from 'zod';
 import { VariableObject } from 'shim/objects';
 import type { ScriptLog } from 'shim/history';
-import type {
-  ScriptConsole,
-  ScriptingContext,
-  ScriptRequest,
-  ScriptResponse,
-  ScriptType,
-} from 'shim/scripting';
+import type { ScriptConsole, ScriptingContext, ScriptType } from 'shim/scripting';
 import type { ScriptLogger } from 'main/network/service/request-recorder';
-import type { ScriptHttpSources, ScriptRequestSource, ScriptResponseSource } from './script-http';
+import type { ScriptHttpSources } from './script-http';
 import type { ScriptVariables, VariableTarget } from './script-variables';
 
 /** What the scripting API of a script is built from, see {@link createScriptingApi}. */
@@ -21,7 +15,16 @@ export interface ScriptApiOptions {
   version: string;
 }
 
-// What a script passes to the API arrives as a copy of any type, so it is validated.
+/**
+ * The scripting API as the host implements it. What a script passes arrives as a copy of any type,
+ * so every parameter is `unknown` and validated.
+ */
+export type HostApi<T> = T extends (...args: infer A) => infer R
+  ? (...args: { [K in keyof A]: unknown }) => R
+  : T extends object
+    ? { readonly [K in keyof T]: HostApi<T[K]> }
+    : T;
+
 const VariableName = z.string();
 const VariableValue = z.union([z.string(), VariableObject]);
 const EnvironmentKey = z.string().optional();
@@ -37,14 +40,14 @@ export function createScriptingApi({
   variables,
   http,
   version,
-}: ScriptApiOptions): ScriptingContext {
-  const environmentKey = (key: string | undefined) =>
+}: ScriptApiOptions): HostApi<ScriptingContext> {
+  const environmentKey = (key: unknown) =>
     EnvironmentKey.parse(key) ?? variables.selectedEnvironmentKey;
-  const environment = (key: string | undefined) => {
+  const environment = (key: unknown) => {
     const target = environmentKey(key);
     return target == null ? undefined : variables.collection.environments[target];
   };
-  const setVariable = (target: VariableTarget, name: string, value: string | VariableObject) =>
+  const setVariable = (target: VariableTarget, name: unknown, value: unknown) =>
     variables.set({ target, name: VariableName.parse(name), value: VariableValue.parse(value) });
 
   return {
@@ -53,9 +56,9 @@ export function createScriptingApi({
     trufos: {
       version,
 
-      request: createRequest(http.request),
+      request: { ...http.request, ...readBodyOnce(http.request.text) },
 
-      response: http.response && createResponse(http.response),
+      response: http.response && { ...http.response, ...readBodyOnce(http.response.text) },
 
       getCollectionVariable: (name) =>
         variables.collection.variables[VariableName.parse(name)]?.value,
@@ -93,27 +96,21 @@ function createConsole(script: ScriptType, log: ScriptLogger): ScriptConsole {
   };
 }
 
-/** Creates the request of a script, which reads its body once. */
-function createRequest({ text, ...request }: ScriptRequestSource): ScriptRequest {
+/**
+ * Creates `text()` and `json()` of a request or response, which read its body once.
+ * @param text reads the body, or resolves with `undefined` if the request has no text body
+ */
+function readBodyOnce<T extends string | undefined>(
+  text: () => Promise<T>
+): { text(): Promise<T>; json(): Promise<unknown> } {
   const readText = once(text);
   return {
-    ...request,
     text: readText,
     json: async () => {
       const body = await readText();
       if (body === undefined) throw new Error('The request has no text body.');
       return JSON.parse(body);
     },
-  };
-}
-
-/** Creates the response of a post-response script, see {@link createRequest}. */
-function createResponse({ text, ...response }: ScriptResponseSource): ScriptResponse {
-  const readText = once(text);
-  return {
-    ...response,
-    text: readText,
-    json: async () => JSON.parse(await readText()),
   };
 }
 

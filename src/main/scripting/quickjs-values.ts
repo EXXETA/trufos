@@ -140,8 +140,7 @@ export class QuickJSValues {
   /** Copies an error into the script, as one of the same type if it is a standard one. */
   public toGuestError(error: unknown): QuickJSHandle {
     const { context } = this;
-    const { name, message } =
-      error instanceof Error ? error : { name: 'Error', message: String(error) };
+    const { name, message } = nameAndMessage(error);
     const { errors, construct } = this.intrinsics;
     const type = isKeyOf(errors, name) ? name : 'Error';
     return Scope.withScope((scope) => {
@@ -171,15 +170,9 @@ export class QuickJSValues {
 
   /** Whether a value of the script is an error, by the script's `Error.isError`. */
   private isError(handle: QuickJSHandle): boolean {
-    const { context } = this;
-    const { isError, errors } = this.intrinsics;
-    if (context.typeof(isError) !== 'function') return false;
-    const result = context.callFunction(isError, errors.Error, handle);
-    if (result.error) {
-      result.error.dispose();
-      return false;
-    }
-    return result.value.consume((value) => context.dump(value) === true);
+    return this.call(this.intrinsics.isError, handle).consume(
+      (value) => this.context.dump(value) === true
+    );
   }
 
   /** Calls a function of the script without `this`. */
@@ -203,6 +196,11 @@ function toError(dumped: unknown): Error {
   error.name = name;
   error.stack = `${name}: ${message}\n${stack ?? ''}`;
   return error;
+}
+
+/** The name and message of what was thrown, which can be any value. */
+export function nameAndMessage(error: unknown): { name: string; message: string } {
+  return error instanceof Error ? error : { name: 'Error', message: String(error) };
 }
 
 function isHostFunction(value: unknown): value is HostFunction {

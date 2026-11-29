@@ -6,7 +6,7 @@ import { RequestBodyType, type TrufosRequest } from 'shim/objects/request';
 import { RequestMethod } from 'shim/objects/request-method';
 import { parseUrl } from 'shim/objects/url';
 import type { FileSnapshot } from 'main/util/fs-util';
-import { BodyTooLargeError, preRequestSources } from './script-sources';
+import { BodyTooLargeError, preRequestSources, toScriptHeaders } from './script-sources';
 import { model } from './http-service.test-helpers';
 
 const request: TrufosRequest = {
@@ -62,5 +62,17 @@ describe('preRequestSources()', () => {
 
   it('should read a missing text body as empty', async () => {
     await expect(preRequestSources(request, model).request.text()).resolves.toBe('');
+  });
+});
+
+describe('toScriptHeaders()', () => {
+  it('should keep an array only for a header with several values', () => {
+    expect(
+      toScriptHeaders({ accept: ['application/json'], 'set-cookie': ['a=1', 'b=2'], host: 'x' })
+    ).toEqual({ accept: 'application/json', 'set-cookie': ['a=1', 'b=2'], host: 'x' });
+  });
+
+  it('should drop headers without a value', () => {
+    expect(toScriptHeaders({ empty: undefined, none: [], accept: 'a' })).toEqual({ accept: 'a' });
   });
 });
