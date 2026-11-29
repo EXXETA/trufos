@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { VariableObject } from 'shim/objects';
 import type { ScriptLog } from 'shim/history';
 import type { ScriptConsole, ScriptingContext, ScriptType } from 'shim/scripting';
-import type { ScriptLogger } from 'main/network/service/request-recorder';
-import type { ScriptHttpSources } from './script-http';
+import type { ScriptHttpSources, ScriptLogger } from './script-http';
 import type { ScriptVariables, VariableTarget } from './script-variables';
 
 /** What the scripting API of a script is built from, see {@link createScriptingApi}. */

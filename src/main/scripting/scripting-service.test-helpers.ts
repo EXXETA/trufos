@@ -1,11 +1,10 @@
 import { beforeEach, expect, vi } from 'vitest';
 import { app } from 'electron';
 import { vol } from 'memfs';
-import type { ScriptLogger } from 'main/network/service/request-recorder';
 import { ScriptType } from 'shim/scripting';
 import { type CollectionModel, normalizeCollection } from 'shim/collection-model';
 import { ScriptingService } from './scripting-service';
-import type { ScriptHttpSources } from './script-http';
+import type { ScriptHttpSources, ScriptLogger } from './script-http';
 import { mockState } from './collection-state-mock.test-helpers';
 
 export { mockState };

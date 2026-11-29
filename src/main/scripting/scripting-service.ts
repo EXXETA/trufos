@@ -5,8 +5,7 @@ import {
 } from 'main/collection-state/collection-state-service';
 import { ScriptType } from 'shim';
 import { getDurationStringFromNow, getSteadyTimestamp } from 'main/util/time-util';
-import type { ScriptLogger } from 'main/network/service/request-recorder';
-import type { ScriptHttpSources } from 'main/scripting/script-http';
+import type { ScriptHttpSources, ScriptLogger } from 'main/scripting/script-http';
 import { ScriptRuntime, ScriptTimeoutError } from 'main/scripting/quickjs-engine';
 import { createScriptingApi } from 'main/scripting/scripting-api';
 import { type SetVariableOperation, ScriptVariables } from 'main/scripting/script-variables';

@@ -1,4 +1,8 @@
+import type { ScriptLog } from 'shim/history';
 import type { ScriptRequest, ScriptResponse } from 'shim/scripting';
+
+/** Receives the output of a user script, e.g. its console calls. */
+export type ScriptLogger = (log: ScriptLog) => void;
 
 /**
  * The request a script runs for, as the network layer provides it: the request of the scripting

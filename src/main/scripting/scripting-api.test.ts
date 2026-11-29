@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newQuickJSWASMModuleFromVariant, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import debugVariant from '@jitl/quickjs-ng-wasmfile-debug-sync';
-import type { ScriptLogger } from 'main/network/service/request-recorder';
 import { ScriptType } from 'shim/scripting';
 import { normalizeCollection } from 'shim/collection-model';
 import { ScriptRuntime } from './quickjs-engine';
 import { createScriptingApi } from './scripting-api';
-import type { ScriptHttpSources, ScriptRequestSource, ScriptResponseSource } from './script-http';
+import type {
+  ScriptHttpSources,
+  ScriptLogger,
+  ScriptRequestSource,
+  ScriptResponseSource,
+} from './script-http';
 import { ScriptVariables } from './script-variables';
 
 const model = normalizeCollection(

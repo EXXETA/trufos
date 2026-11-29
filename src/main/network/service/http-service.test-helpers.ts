@@ -9,7 +9,8 @@ import { BodyStore } from 'main/network/service/body-store';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { Readable } from 'node:stream';
 import { text as readText } from 'node:stream/consumers';
-import type { RequestRecorder, ScriptLogger } from 'main/network/service/request-recorder';
+import type { RequestRecorder } from 'main/network/service/request-recorder';
+import type { ScriptLogger } from 'main/scripting/script-http';
 import {
   CollectionChangedError,
   CollectionStateService,

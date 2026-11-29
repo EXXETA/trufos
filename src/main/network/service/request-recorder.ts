@@ -1,8 +1,6 @@
-import type { ScriptLog, SentRequest } from 'shim/history';
+import type { SentRequest } from 'shim/history';
+import type { ScriptLogger } from 'main/scripting/script-http';
 import type { BodyCopy } from './request-body-copy';
-
-/** Receives the output of a user script, e.g. its console calls. */
-export type ScriptLogger = (log: ScriptLog) => void;
 
 /** Records what happens while a request is sent, e.g. for the request history. */
 export interface RequestRecorder {
