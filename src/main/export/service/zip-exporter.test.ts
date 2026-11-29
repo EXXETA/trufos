@@ -7,7 +7,11 @@ import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { ScriptType } from 'shim/scripting';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { CollectionSnapshot, RequestSnapshot } from 'main/persistence/service/snapshot';
-import { createPersistedCollection, getExampleRequest } from './export.test-helpers';
+import {
+  createPersistedCollection,
+  getExampleRequest,
+  NO_EXPORT_OPTIONS,
+} from './export.test-helpers';
 import { ZipExporter } from './zip-exporter';
 
 const persistenceService = PersistenceService.instance;
@@ -152,7 +156,7 @@ describe('ZipExporter', () => {
     vi.spyOn(persistenceService, 'walkCollection').mockResolvedValue(failingSnapshot);
 
     await expect(
-      new ZipExporter().exportCollection(collection.dirPath, targetPath)
+      new ZipExporter().exportCollection(collection.dirPath, targetPath, NO_EXPORT_OPTIONS)
     ).rejects.toThrow('boom');
     await expect(fs.access(targetPath)).rejects.toThrow();
   });

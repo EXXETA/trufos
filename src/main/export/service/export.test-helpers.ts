@@ -6,8 +6,12 @@ import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { RequestMethod } from 'shim/objects/request-method';
 import { USER_DATA_DIR } from 'main/util/fs-util';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
+import type { ExportOptions } from 'shim/plugin';
 
 const persistenceService = PersistenceService.instance;
+
+/** The options of an export the user made no choices for. */
+export const NO_EXPORT_OPTIONS: ExportOptions = { includeSecrets: false, settings: {} };
 
 export function getExampleCollection(): Collection {
   return {

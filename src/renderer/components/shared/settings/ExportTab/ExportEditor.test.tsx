@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedExporter } from 'shim/plugin';
@@ -113,6 +113,37 @@ describe('ExportEditor', () => {
     await selectFormat('Postman');
 
     expect(screen.getByLabelText('Password')).toHaveProperty('value', '');
+  });
+
+  it('does not send the settings of a plugin that was disabled meanwhile to ZIP', async () => {
+    receiveExporters(
+      exporter({ options: [{ id: 'password', type: 'secret', label: 'Password' }] })
+    );
+    render(<ExportEditor />);
+
+    await selectFormat('Postman');
+    await userEvent.type(screen.getByLabelText('Password'), 'plugin-secret');
+    act(() => receiveExporters());
+    await userEvent.click(screen.getByRole('button', { name: 'Export as ZIP…' }));
+
+    expect(eventService.exportCollection).toHaveBeenCalledWith('/collection', '/out', 'Zip', {
+      includeSecrets: false,
+      settings: {},
+    });
+  });
+
+  it('keeps the export running when the exporter falls back to ZIP', async () => {
+    receiveExporters(exporter());
+    eventService.exportCollection.mockReturnValue(new Promise(() => {}));
+    render(<ExportEditor />);
+
+    await selectFormat('Postman');
+    await userEvent.click(screen.getByRole('button', { name: 'Export as Postman…' }));
+    expect(screen.getByRole('combobox', { name: 'Format' })).toHaveProperty('disabled', true);
+    act(() => receiveExporters());
+
+    expect(screen.getByRole('button', { name: 'Exporting…' })).toHaveProperty('disabled', true);
+    expect(eventService.exportCollection).toHaveBeenCalledTimes(1);
   });
 
   it('asks a directory exporter for a directory', async () => {

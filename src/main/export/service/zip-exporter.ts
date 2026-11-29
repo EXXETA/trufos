@@ -6,6 +6,7 @@ import { configure, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { serializeCollection } from 'main/persistence/service/collection-serializer';
 import type { CollectionExporter, ExportOptions } from 'shim/plugin';
+import { ZIP_PASSWORD_OPTION } from 'shim/export';
 
 // The Electron main process is a plain Node.js environment without DOM Web Workers, so keep zip.js
 // compression in-process to avoid it trying to spawn workers.
@@ -31,11 +32,9 @@ export class ZipExporter implements CollectionExporter {
   public async exportCollection(
     dirPath: string,
     targetPath: string,
-    { includeSecrets, settings: { password } }: ExportOptions = {
-      includeSecrets: false,
-      settings: {},
-    }
+    { includeSecrets, settings }: ExportOptions
   ): Promise<void> {
+    const password = settings[ZIP_PASSWORD_OPTION];
     const snapshot = await PersistenceService.instance.walkCollection(dirPath);
 
     const writeStream = createWriteStream(targetPath);

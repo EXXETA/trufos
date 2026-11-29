@@ -89,23 +89,26 @@ export const ExportEditor = (): ReactElement => {
   const exporters: ExporterInfo[] = [...BUILT_IN_EXPORTERS, ...pluginExporters];
 
   const [exporterId, setExporterId] = useState<string>(BUILT_IN_EXPORTERS[0].id);
+  // applies to every exporter, so it is kept when the user chooses another one
   const [includeSecrets, setIncludeSecrets] = useState(false);
-  /** The values of the options of the chosen exporter by their ID. */
-  const [settings, setSettings] = useState<Record<string, string>>({});
+
+  // the values of the options by their ID, which belong to the exporter they were entered for
+  const [settings, setSettings] = useState<{ exporterId: string; values: Record<string, string> }>({
+    exporterId,
+    values: {},
+  });
   const [isExporting, setIsExporting] = useState(false);
 
   // fall back to the first exporter if the chosen plugin was disabled in the meantime
   const exporter = exporters.find(({ id }) => id === exporterId) ?? BUILT_IN_EXPORTERS[0];
   const exportsSecrets = includeSecrets && exporter.canExportSecrets;
-
-  const selectExporter = (id: string) => {
-    setExporterId(id);
-    // the options belong to the exporter
-    setSettings({});
-  };
+  // choosing another exporter, or falling back to one, starts with empty options
+  const values = settings.exporterId === exporter.id ? settings.values : {};
+  const setValue = (id: string, value: string) =>
+    setSettings({ exporterId: exporter.id, values: { ...values, [id]: value } });
 
   const handleExport = async () => {
-    if (dirPath == null || isExporting) return;
+    if (dirPath === undefined || isExporting) return;
     try {
       const targetPath = await pickTarget(exporter, title);
       if (targetPath === undefined) return;
@@ -113,7 +116,7 @@ export const ExportEditor = (): ReactElement => {
       setIsExporting(true);
       const { warnings } = await eventService.exportCollection(dirPath, targetPath, exporter.id, {
         includeSecrets: exportsSecrets,
-        settings: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== '')),
+        settings: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')),
       });
       if (warnings.length === 0) {
         toast.success('Collection exported', { description: targetPath });
@@ -146,7 +149,7 @@ export const ExportEditor = (): ReactElement => {
         <label htmlFor="export-format" className="text-sm font-medium">
           Format
         </label>
-        <Select value={exporter.id} onValueChange={selectExporter}>
+        <Select value={exporter.id} onValueChange={setExporterId} disabled={isExporting}>
           <SelectTrigger id="export-format" className="w-64">
             <SelectValue />
           </SelectTrigger>
@@ -185,12 +188,16 @@ export const ExportEditor = (): ReactElement => {
         <ExportOptionField
           key={option.id}
           option={option}
-          value={settings[option.id] ?? ''}
-          onChange={(value) => setSettings((current) => ({ ...current, [option.id]: value }))}
+          value={values[option.id] ?? ''}
+          onChange={(value) => setValue(option.id, value)}
         />
       ))}
 
-      <Button className="w-fit" onClick={handleExport} disabled={dirPath == null || isExporting}>
+      <Button
+        className="w-fit"
+        onClick={handleExport}
+        disabled={dirPath === undefined || isExporting}
+      >
         {isExporting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         <span className="leading-4 font-bold">
           {isExporting ? 'Exporting…' : `Export as ${exporter.name}…`}

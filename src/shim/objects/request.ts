@@ -63,10 +63,10 @@ export type RequestBody = z.infer<typeof RequestBody>;
  * never touch the file system deliver the body this way: importers, the default collection, and
  * info files written by older versions. The body file is the canonical on-disk form — info files
  * never contain the text, because `toInfoFile` strips it.
- * @param request the request to read the inline body of
+ * @param request the request or info file to read the inline body of
  * @returns the inline text body, or undefined if the request has none
  */
-export function getInlineTextBody(request: TrufosRequest) {
+export function getInlineTextBody(request: Pick<TrufosRequest, 'body'>): string | undefined {
   return request.body.type === RequestBodyType.TEXT ? request.body.text : undefined;
 }
 

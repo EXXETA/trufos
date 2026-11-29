@@ -3,20 +3,21 @@ import type { Folder } from '../objects/folder';
 import type { TrufosRequest } from '../objects/request';
 import type { ScriptType } from '../scripting';
 
-/** A problem with a part of an imported collection that was skipped or imported partially. */
-export interface ImportWarning {
+/** A problem with a part of a collection that was skipped or handled partially. */
+export interface ItemWarning {
   message: string;
-  filePath?: string;
   itemName?: string;
   itemType?: string;
 }
 
-/** A problem with a part of an exported collection that was skipped or exported partially. */
-export interface ExportWarning {
-  message: string;
-  itemName?: string;
-  itemType?: string;
+/** A problem with a part of an imported collection that was skipped or imported partially. */
+export interface ImportWarning extends ItemWarning {
+  /** The file of the imported collection the problem is in. */
+  filePath?: string;
 }
+
+/** A problem with a part of an exported collection that was skipped or exported partially. */
+export type ExportWarning = ItemWarning;
 
 /** What the user chose for an export. */
 export interface ExportOptions {
@@ -148,10 +149,7 @@ export interface PluginCollectionReader {
    * @param options `includeSecrets` includes the secrets if the plugin declares the `secrets`
    * permission. Without it, they are left out silently.
    */
-  read(
-    dirPath: string,
-    options?: Partial<Pick<ExportOptions, 'includeSecrets'>>
-  ): Promise<ExportedCollection>;
+  read(dirPath: string, options?: { includeSecrets?: boolean }): Promise<ExportedCollection>;
 }
 
 /** Reads request bodies. Granted by the `bodies:read` permission. */

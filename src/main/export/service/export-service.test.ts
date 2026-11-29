@@ -4,6 +4,7 @@ import { InternalError } from 'main/error/internal-error';
 import type { CollectionExporter } from 'shim/plugin';
 import { ExportService } from './export-service';
 import { ZipExporter } from './zip-exporter';
+import { NO_EXPORT_OPTIONS } from './export.test-helpers';
 
 describe('ExportService', () => {
   it('exports with an exporter of a plugin', async () => {
@@ -73,7 +74,12 @@ describe('ExportService', () => {
     });
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
 
-    const result = await ExportService.instance.exportCollection('/collection', '/out', 'p.x');
+    const result = await ExportService.instance.exportCollection(
+      '/collection',
+      '/out',
+      'p.x',
+      NO_EXPORT_OPTIONS
+    );
 
     expect(result).toEqual({ warnings: [warning] });
     expect(warn).toHaveBeenCalledWith('Export warning: Not supported', warning);
@@ -82,7 +88,12 @@ describe('ExportService', () => {
   it('throws if no exporter is registered for the strategy', async () => {
     vi.spyOn(PluginService.instance, 'getExporter').mockResolvedValueOnce(undefined);
 
-    const action = ExportService.instance.exportCollection('/collection', '/out', 'unknown.x');
+    const action = ExportService.instance.exportCollection(
+      '/collection',
+      '/out',
+      'unknown.x',
+      NO_EXPORT_OPTIONS
+    );
 
     await expect(action).rejects.toThrow(InternalError);
   });

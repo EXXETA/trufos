@@ -5,6 +5,7 @@ import { AppSettings } from './app-settings';
 import { HistoryEntry, HistoryEntrySummary } from './history';
 import type { PluginsSnapshot, QualifiedId } from './plugin/contributions';
 import type { ExportOptions, ExportWarning, ImportWarning } from './plugin/host';
+import type { ExportStrategy } from './export';
 import type { McpServerStatus } from './mcp';
 import type { SerializedDisplayableError } from './error/DisplayableError';
 import type { LogEntry } from './logger';
@@ -131,9 +132,6 @@ export interface OAuth2Endpoints {
   /** Not every server has one, e.g. if it only supports the client credentials flow. */
   authorizationUrl?: string;
 }
-
-/** A built-in exporter, or the {@link QualifiedId} of an exporter contributed by a plugin. */
-export type ExportStrategy = 'Zip' | QualifiedId;
 
 export interface ExportResult {
   /** The problems with parts of the collection that were skipped or exported partially. */

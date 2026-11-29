@@ -7,7 +7,6 @@ import { JsonFile } from 'main/persistence/json-file';
 import { Initializable } from 'main/shared/initializable';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { Collection } from 'shim/objects/collection';
-import type { ExportStrategy } from 'shim/event-service';
 import {
   type CollectionExporter,
   type CollectionImporter,
@@ -185,7 +184,7 @@ export class PluginService extends EventEmitter<PluginServiceEvents> implements 
    * @returns the exporter, or undefined if no usable plugin contributes it
    * @throws if the plugin cannot be activated or does not implement the exporter
    */
-  public async getExporter(id: ExportStrategy): Promise<CollectionExporter | undefined> {
+  public async getExporter(id: QualifiedId): Promise<CollectionExporter | undefined> {
     const resolved = await this.resolve('exporters', id);
     if (resolved === undefined) return undefined;
     const { plugin, implementation: exporter } = resolved;

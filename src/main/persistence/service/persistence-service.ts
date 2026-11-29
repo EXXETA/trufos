@@ -474,9 +474,7 @@ export class PersistenceService {
    * @throws if the directory holds no request and no body file
    */
   public openSavedTextBody(dirPath: string): Promise<Readable | undefined> {
-    return openSavedTextBody(dirPath, async () =>
-      fromRequestInfoFile(await this.readInfoFile(dirPath, 'request'), 0, '', false)
-    );
+    return openSavedTextBody(dirPath, () => this.readInfoFile(dirPath, 'request'));
   }
 
   /**
@@ -641,7 +639,7 @@ export class PersistenceService {
   private createRequestSnapshot(request: TrufosRequest, dirPath: string): RequestSnapshot {
     return Object.assign(request, {
       dirPath,
-      getBodyContent: () => openSavedTextBody(dirPath, () => request),
+      getBodyContent: () => openSavedTextBody(dirPath, async () => request),
       async getScriptContent(type: ScriptType) {
         const filePath = path.join(dirPath, getScriptFileName(type));
         if (await exists(filePath)) return createReadStream(filePath);
@@ -930,11 +928,11 @@ export class PersistenceService {
  * Opens the saved text body of a request: its body file, or the body it carries inline if it has
  * none, e.g. in a never saved collection or an info file of an older version.
  * @param dirPath the directory of the request
- * @param getRequest returns the saved request, only called if there is no body file
+ * @param getRequest returns the saved request or its info file, only called if there is no body file
  */
 async function openSavedTextBody(
   dirPath: string,
-  getRequest: () => TrufosRequest | Promise<TrufosRequest>
+  getRequest: () => Promise<Pick<TrufosRequest, 'body'>>
 ): Promise<Readable | undefined> {
   const filePath = path.join(dirPath, TEXT_BODY_FILE_NAME);
   if (await exists(filePath)) return createReadStream(filePath);

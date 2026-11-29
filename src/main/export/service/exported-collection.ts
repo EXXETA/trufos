@@ -23,49 +23,43 @@ export async function readExportedCollection(
   dirPath: string,
   includeSecrets: boolean
 ): Promise<ExportedCollection> {
-  const snapshot = await PersistenceService.instance.walkCollection(dirPath);
-  return await toExportedCollection(snapshot, includeSecrets);
+  // every walk builds a new tree, so it is turned into the exported one in place
+  return await toExportedNode(
+    await PersistenceService.instance.walkCollection(dirPath),
+    includeSecrets
+  );
 }
 
-async function toExportedCollection(
-  snapshot: CollectionSnapshot,
+function toExportedNode(
+  node: CollectionSnapshot,
   includeSecrets: boolean
-): Promise<ExportedCollection> {
-  // a deep copy, so that neither removing the secrets nor the plugin changes the snapshot
-  const collection = structuredClone(omit({ ...snapshot }, 'children'));
-  if (!includeSecrets) extractSecrets(collection);
-  return { ...collection, children: await toExportedChildren(snapshot.children, includeSecrets) };
+): Promise<ExportedCollection>;
+function toExportedNode(node: SnapshotChild, includeSecrets: boolean): Promise<ExportedChild>;
+async function toExportedNode(
+  node: CollectionSnapshot | SnapshotChild,
+  includeSecrets: boolean
+): Promise<ExportedCollection | ExportedChild> {
+  if (!includeSecrets) extractSecrets(node);
+  if (node.type === 'request') {
+    const scripts = await readScripts(node);
+    const request = omit(node, 'getBodyContent', 'getScriptContent', 'draft');
+    // the text body is streamed instead, see PluginBodies.openRequestBody()
+    if (request.body.type === RequestBodyType.TEXT) delete request.body.text;
+    return Object.assign(request, { scripts });
+  }
+  const children = await Promise.all(
+    node.children.map((child) => toExportedNode(child, includeSecrets))
+  );
+  return Object.assign(node, { children });
 }
 
-function toExportedChildren(
-  children: SnapshotChild[],
-  includeSecrets: boolean
-): Promise<ExportedChild[]> {
-  return Promise.all(
-    children.map(async (child): Promise<ExportedChild> => {
-      if (child.type === 'request') return await toExportedRequest(child, includeSecrets);
-      const folder = structuredClone(omit({ ...child }, 'children'));
-      if (!includeSecrets) extractSecrets(folder);
-      return { ...folder, children: await toExportedChildren(child.children, includeSecrets) };
+async function readScripts(request: RequestSnapshot): Promise<ExportedRequest['scripts']> {
+  const scripts: ExportedRequest['scripts'] = {};
+  await Promise.all(
+    Object.values(ScriptType).map(async (type) => {
+      const script = await request.getScriptContent(type);
+      if (script !== undefined) scripts[type] = await text(script);
     })
   );
-}
-
-async function toExportedRequest(
-  snapshot: RequestSnapshot,
-  includeSecrets: boolean
-): Promise<ExportedRequest> {
-  const request = structuredClone(
-    omit({ ...snapshot }, 'getBodyContent', 'getScriptContent', 'draft')
-  );
-  if (!includeSecrets) extractSecrets(request);
-  // the text body is streamed instead, see PluginBodies.openRequestBody()
-  if (request.body.type === RequestBodyType.TEXT) delete request.body.text;
-
-  const scripts: ExportedRequest['scripts'] = {};
-  for (const type of Object.values(ScriptType)) {
-    const script = await snapshot.getScriptContent(type);
-    if (script !== undefined) scripts[type] = await text(script);
-  }
-  return { ...request, scripts };
+  return scripts;
 }

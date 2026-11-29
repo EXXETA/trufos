@@ -1,28 +1,21 @@
-import type { ReactNode } from 'react';
 import { toast } from '@/components/ui/sonner';
-
-/** A problem with a part of a collection, e.g. of an import or an export. */
-export interface ItemWarning {
-  message: string;
-  filePath?: string;
-  itemName?: string;
-}
+import type { ImportWarning } from 'shim/plugin';
 
 /**
  * Shows the warnings of an import or an export in a toast, grouped by their message. Nothing is
  * shown if there are no warnings.
  * @param title the title of the toast
  * @param summary what the warnings mean for the user, shown above them
- * @param warnings the warnings to show
+ * @param warnings the warnings to show. Those of an export are import warnings without a file.
  */
 export function showWarningsToast(
   title: string,
-  summary: ReactNode,
-  warnings: readonly ItemWarning[]
+  summary: string,
+  warnings: readonly ImportWarning[]
 ): void {
   if (warnings.length === 0) return;
 
-  const groupedWarnings = warnings.reduce<Map<string, ItemWarning[]>>((groups, warning) => {
+  const groupedWarnings = warnings.reduce<Map<string, ImportWarning[]>>((groups, warning) => {
     const group = groups.get(warning.message) ?? [];
     group.push(warning);
     groups.set(warning.message, group);

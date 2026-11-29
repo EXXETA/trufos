@@ -5,7 +5,8 @@ import {
   resolveVariablesInString,
 } from 'main/environment/service/variable-resolver';
 import { HttpService } from 'main/network/service/http-service';
-import type { TrufosResponse, IEventService, ImportResult, ExportStrategy } from 'shim';
+import type { TrufosResponse, IEventService, ImportResult } from 'shim';
+import type { ExportStrategy } from 'shim/export';
 import { AppSettings } from 'shim/app-settings';
 import {
   MainProcessEvent,

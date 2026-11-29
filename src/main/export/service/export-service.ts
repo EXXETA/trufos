@@ -1,5 +1,10 @@
 import { InternalError, InternalErrorType } from 'main/error/internal-error';
-import type { ExportResult, ExportStrategy } from 'shim/event-service';
+import type { ExportResult } from 'shim/event-service';
+import {
+  type BuiltInExportStrategy,
+  type ExportStrategy,
+  isBuiltInExportStrategy,
+} from 'shim/export';
 import { PluginService } from 'main/plugin/plugin-service';
 import type { CollectionExporter, ExportOptions, ExportWarning } from 'shim/plugin';
 import { ZipExporter } from './zip-exporter';
@@ -7,10 +12,10 @@ import { ZipExporter } from './zip-exporter';
 export class ExportService {
   public static readonly instance = new ExportService();
 
-  /** The exporters of the app itself, by the IDs of `BUILT_IN_EXPORTERS`. */
-  private readonly builtInExporters = new Map<ExportStrategy, CollectionExporter>([
-    ['Zip', new ZipExporter()],
-  ]);
+  /** The implementations of `BUILT_IN_EXPORTERS`, one for each of them. */
+  private readonly builtInExporters: Record<BuiltInExportStrategy, CollectionExporter> = {
+    Zip: new ZipExporter(),
+  };
 
   /**
    * Exports a Trufos collection to the given target path using the given strategy.
@@ -24,10 +29,11 @@ export class ExportService {
     dirPath: string,
     targetPath: string,
     strategy: ExportStrategy,
-    options: ExportOptions = { includeSecrets: false, settings: {} }
+    options: ExportOptions
   ): Promise<ExportResult> {
-    const exporter =
-      this.builtInExporters.get(strategy) ?? (await PluginService.instance.getExporter(strategy));
+    const exporter = isBuiltInExportStrategy(strategy)
+      ? this.builtInExporters[strategy]
+      : await PluginService.instance.getExporter(strategy);
     if (exporter === undefined) {
       throw new InternalError(
         InternalErrorType.UNSUPPORTED_EXPORT_STRATEGY,

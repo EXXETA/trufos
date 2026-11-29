@@ -16,20 +16,12 @@ import {
 import { FilePicker } from '@/components/ui/file-picker';
 import { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { FolderPlusIcon, FolderSearchIcon } from '@/components/icons';
-import type { ImportWarning, IndexedImporter, QualifiedId } from 'shim/plugin';
+import type { IndexedImporter, QualifiedId } from 'shim/plugin';
 import { selectPluginContributions, usePluginStore } from '@/state/pluginStore';
 import { showError } from '@/error/errorHandler';
 import { showWarningsToast } from '@/components/shared/WarningsToast';
 
 const eventService = RendererEventService.instance;
-
-function showImportWarnings(warnings: ImportWarning[]) {
-  showWarningsToast(
-    'Import incomplete',
-    `Collection imported, but ${warnings.length} item(s) were skipped because Trufos can only import supported HTTP requests.`,
-    warnings
-  );
-}
 
 /** A tab of the import dialog: opening a Trufos collection, or an importer of a plugin. */
 type ImportTab = 'Trufos' | QualifiedId;
@@ -180,7 +172,11 @@ export const CollectionImport: React.FC<{ onClose?: () => void; open?: boolean }
           title!
         );
         dirPath = result.dirPath;
-        showImportWarnings(result.warnings);
+        showWarningsToast(
+          'Import incomplete',
+          `Collection imported, but ${result.warnings.length} item(s) were skipped because Trufos can only import supported HTTP requests.`,
+          result.warnings
+        );
       } catch (e) {
         showError(e);
         setIsImporting(false);

@@ -14,6 +14,7 @@ import { ScriptType } from 'shim/scripting';
 import { USER_DATA_DIR } from 'main/util/fs-util';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { ZipExporter } from './zip-exporter';
+import { NO_EXPORT_OPTIONS } from './export.test-helpers';
 
 const persistenceService = PersistenceService.instance;
 
@@ -96,7 +97,7 @@ describe('ZIP export round-trip', () => {
       await fs.mkdtemp(path.join(tmpdir(), 'round-trip-')),
       'export.zip'
     );
-    await new ZipExporter().exportCollection(collection.dirPath, targetPath);
+    await new ZipExporter().exportCollection(collection.dirPath, targetPath, NO_EXPORT_OPTIONS);
 
     const importDir = await fs.mkdtemp(path.join(tmpdir(), 'round-trip-import-'));
     const reader = new ZipReader(
