@@ -248,12 +248,17 @@ describe('ScriptingService', () => {
     });
 
     it('should stop a script that allocates too much memory', async () => {
-      // Act
-      await run(`const a = []; while (true) a.push(new Array(1e5).fill('x'));`);
+      // Act: few large allocations, as many small ones make the GC slow on CI runners
+      await run(`const a = []; while (true) a.push(new ArrayBuffer(1e6));`);
 
       // Assert
       expect(log).toHaveBeenCalledOnce();
-      expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'error',
+          args: [expect.objectContaining({ message: 'out of memory' })],
+        })
+      );
       log.mockClear();
       await expectNoError('');
     });
