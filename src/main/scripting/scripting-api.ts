@@ -97,7 +97,7 @@ function createConsole(script: ScriptType, log: ScriptLogger): ScriptConsole {
 
 /**
  * Creates `text()` and `json()` of a request or response, which read its body once.
- * @param text reads the body, or resolves with `undefined` if the request has no text body
+ * @param text reads the body, or resolves with `undefined` if the request has no text or file body
  */
 function readBodyOnce<T extends string | undefined>(
   text: () => Promise<T>
@@ -107,7 +107,7 @@ function readBodyOnce<T extends string | undefined>(
     text: readText,
     json: async () => {
       const body = await readText();
-      if (body === undefined) throw new Error('The request has no text body.');
+      if (body === undefined) throw new Error('The request has no text or file body.');
       return JSON.parse(body);
     },
   };

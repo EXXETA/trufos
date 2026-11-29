@@ -63,6 +63,28 @@ describe('preRequestSources()', () => {
   it('should read a missing text body as empty', async () => {
     await expect(preRequestSources(request, model).request.text()).resolves.toBe('');
   });
+
+  it('should read the file of a file body', async () => {
+    // Arrange
+    const fileRequest: TrufosRequest = {
+      ...request,
+      body: { type: RequestBodyType.FILE, filePath: '/payload.json' },
+    };
+
+    // Act & Assert
+    await expect(
+      preRequestSources(fileRequest, model, snapshot(7, '{"a":1}')).request.text()
+    ).resolves.toBe('{"a":1}');
+  });
+
+  it.each<[string, TrufosRequest['body']]>([
+    ['form data', { type: RequestBodyType.FORM_DATA, fields: [] }],
+    ['no body', { type: RequestBodyType.NONE }],
+  ])('should read no body for %s', async (_, body) => {
+    await expect(
+      preRequestSources({ ...request, body }, model).request.text()
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe('toScriptHeaders()', () => {

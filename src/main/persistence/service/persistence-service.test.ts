@@ -1003,14 +1003,17 @@ describe('PersistenceService', () => {
 
     // Assert
     expect(files.scripts).toEqual({ [ScriptType.POST_RESPONSE]: 'post' });
-    expect(await text(files.textBody!.stream())).toBe('draft body');
+    expect(await text(files.bodyFile!.stream())).toBe('draft body');
   });
 
-  it('openRequestFiles() should have no text body for a request with another body type', async () => {
+  it('openRequestFiles() should open the file of a file body', async () => {
     // Arrange
+    const filePath = path.join(USER_DATA_DIR, 'file-body.json');
+    await mkdir(USER_DATA_DIR, { recursive: true });
+    await writeFile(filePath, '{"a":1}');
     const request: TrufosRequest = {
       ...getExampleRequest(collection.id),
-      body: { type: RequestBodyType.FILE, filePath: '/file.bin' },
+      body: { type: RequestBodyType.FILE, filePath },
     };
     collection.children.push(request);
     await persistenceService.saveCollection(collection, true);
@@ -1019,7 +1022,27 @@ describe('PersistenceService', () => {
     const files = await persistenceService.openRequestFiles(request);
 
     // Assert
-    expect(files).toEqual({ scripts: {}, textBody: undefined });
+    expect(files.bodyFile?.size).toBe(7);
+    expect(await text(files.bodyFile!.stream())).toBe('{"a":1}');
+    await files.bodyFile?.close();
+  });
+
+  it.each<[string, TrufosRequest['body']]>([
+    ['a file body whose file does not exist', { type: RequestBodyType.FILE, filePath: '/no.bin' }],
+    ['a file body without a file', { type: RequestBodyType.FILE }],
+    ['form data', { type: RequestBodyType.FORM_DATA, fields: [] }],
+    ['no body', { type: RequestBodyType.NONE }],
+  ])('openRequestFiles() should open no body file for %s', async (_, body) => {
+    // Arrange
+    const request: TrufosRequest = { ...getExampleRequest(collection.id), body };
+    collection.children.push(request);
+    await persistenceService.saveCollection(collection, true);
+
+    // Act
+    const files = await persistenceService.openRequestFiles(request);
+
+    // Assert
+    expect(files).toEqual({ scripts: {}, bodyFile: undefined });
   });
 
   it('openRequestFiles() should not open the text body if reading a script fails', async () => {
@@ -1029,11 +1052,11 @@ describe('PersistenceService', () => {
     await persistenceService.saveCollection(collection, true);
     await persistenceService.writeTextBody(request, 'body');
     vi.spyOn(persistenceService, 'loadScript').mockRejectedValueOnce(new Error('read failed'));
-    const openTextBody = vi.spyOn(persistenceService, 'openTextBody');
+    const openBodyFile = vi.spyOn(persistenceService, 'openBodyFile');
 
     // Act & Assert
     await expect(persistenceService.openRequestFiles(request)).rejects.toThrow('read failed');
-    expect(openTextBody).not.toHaveBeenCalled();
+    expect(openBodyFile).not.toHaveBeenCalled();
   });
 
   it('writeTextBody() should remove its temporary file if the body cannot be replaced', async () => {

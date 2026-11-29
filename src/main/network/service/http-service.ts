@@ -2,7 +2,6 @@ import undici, { type Dispatcher, FormData } from 'undici';
 import { getDurationFromNow, getSteadyTimestamp } from 'main/util/time-util';
 import { pipeline } from 'node:stream/promises';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import { Readable } from 'stream';
 import {
   getAuthorizationHeader,
@@ -18,6 +17,7 @@ import { calculateResponseSize } from 'main/util/size-calculation';
 import { app } from 'electron';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
+import type { FileSnapshot } from 'main/util/fs-util';
 import {
   ScriptCollectionChangedError,
   ScriptingService,
@@ -83,10 +83,10 @@ export class HttpService {
     if (abortKey != null) this.abortControllers.set(abortKey, abortController);
 
     let response: TrufosResponse | null;
-    let textBody: PreparedRequest['textBody'];
+    let bodyFile: PreparedRequest['bodyFile'];
     try {
       const prepared = await collectionState.prepareRequest(requestId);
-      textBody = prepared.textBody;
+      bodyFile = prepared.bodyFile;
       if (abortController.signal.aborted) {
         logger.debug('Request was aborted while it was prepared:', requestId);
         return null;
@@ -112,8 +112,8 @@ export class HttpService {
       if (abortKey != null && this.abortControllers.get(abortKey) === abortController) {
         this.abortControllers.delete(abortKey);
       }
-      // the request is finished, so nothing streams the text body anymore
-      await textBody?.close();
+      // the request is finished, so nothing streams the body anymore
+      await bodyFile?.close();
     }
 
     // the response panel and the collection runner show the latest response of a request
@@ -143,7 +143,7 @@ export class HttpService {
   /**
    * Fetch a resource asynchronously. The response body is written to a temporary file. Any failure
    * is mapped to a user-friendly {@link DisplayableError}.
-   * @param prepared the request to send. Its text body is not closed. It is sent with the model the
+   * @param prepared the request to send. Its body file is not closed. It is sent with the model the
    * pre-request script leaves behind, or with the prepared one if there is no such script.
    * @returns response object
    */
@@ -161,7 +161,7 @@ export class HttpService {
   }
 
   private async doFetchAsync(
-    { request, textBody, scripts, model: preparedModel }: PreparedRequest,
+    { request, bodyFile, scripts, model: preparedModel }: PreparedRequest,
     recorder: RequestRecorder,
     signal?: AbortSignal
   ) {
@@ -175,7 +175,7 @@ export class HttpService {
       type: ScriptType.PRE_REQUEST,
       log: recorder.scriptLog,
       model: preparedModel,
-      http: preRequestSources(request, preparedModel, textBody),
+      http: preRequestSources(request, preparedModel, bodyFile),
     });
 
     // resolve variables (except in body, which is resolved stream-based during send)
@@ -204,7 +204,7 @@ export class HttpService {
       }
     }
 
-    const { body, size } = await this.readBody(model, request, textBody?.stream());
+    const { body, size } = await this.readBody(model, request, bodyFile);
     let sentHeaders: GroupedHeaders;
     try {
       sentHeaders = await this.buildSentHeaders(model, request, {
@@ -213,7 +213,7 @@ export class HttpService {
         hasBody: body != null,
       });
     } catch (error) {
-      // the body is not sent, so its file is closed right away
+      // the body is not sent, so its stream is destroyed right away
       if (body instanceof Readable) body.destroy();
       throw error;
     }
@@ -377,18 +377,24 @@ export class HttpService {
   private async readBody(
     model: CollectionModel,
     request: TrufosRequest,
-    textBody?: Readable
+    bodyFile?: FileSnapshot
   ): Promise<OutgoingBody> {
     const { body } = request;
     switch (body.type) {
       case RequestBodyType.NONE:
         return {};
       case RequestBodyType.TEXT:
-        if (textBody == null) return {};
-        return { body: resolveVariablesInStream(model, textBody) };
+        if (bodyFile == null) return {};
+        return { body: resolveVariablesInStream(model, bodyFile.stream()) };
       case RequestBodyType.FILE:
         if (body.filePath == null) return {};
-        return await this.readFileBody(body.filePath);
+        if (bodyFile == null) {
+          throw new DisplayableError(
+            `The file of the body does not exist: ${body.filePath}`,
+            'File Not Found'
+          );
+        }
+        return { body: bodyFile.stream(), size: bodyFile.size };
       case RequestBodyType.FORM_DATA: {
         // undici sets the multipart content type including its boundary
         const form = new FormData();
@@ -418,17 +424,6 @@ export class HttpService {
       }
       default:
         throw new Error('Unknown body type');
-    }
-  }
-
-  private async readFileBody(filePath: string): Promise<{ body: Readable; size: number }> {
-    const handle = await fsp.open(filePath);
-    try {
-      const { size } = await handle.stat();
-      return { body: handle.createReadStream(), size };
-    } catch (error) {
-      await handle.close();
-      throw error;
     }
   }
 

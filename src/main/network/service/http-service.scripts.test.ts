@@ -100,7 +100,7 @@ describe('HttpService scripts', () => {
       [ScriptType.PRE_REQUEST]: 'pre',
       [ScriptType.POST_RESPONSE]: 'post',
     };
-    vi.spyOn(PersistenceService.instance, 'openTextBody').mockImplementation(async () =>
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockImplementation(async () =>
       snapshotOf(files.body)
     );
     vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(
@@ -322,7 +322,7 @@ describe('HttpService scripts', () => {
       .intercept({ path: url.pathname, method })
       .reply(200, responseBody, { headers: { 'x-test': 'yes' } });
     const httpService = new HttpService({ get: async () => mockAgent });
-    vi.spyOn(PersistenceService.instance, 'openTextBody').mockImplementation(async () =>
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockImplementation(async () =>
       body.text == null ? undefined : snapshotOf(...toChunks(body.text))
     );
     vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(async (_, type) => {
@@ -475,7 +475,7 @@ describe('HttpService scripts', () => {
     // Arrange: the mock server does not read streamed bodies, and no script reads the body
     const url = new URL('https://example.com/api/unread-without-script');
     const httpService = setupMockHttpService(url, 'OK');
-    vi.spyOn(PersistenceService.instance, 'openTextBody').mockImplementation(async () =>
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockImplementation(async () =>
       snapshotOf(...toChunks('a'.repeat(1_000_000)))
     );
     const request: TrufosRequest = {
@@ -498,6 +498,29 @@ describe('HttpService scripts', () => {
     const bodyCopy: BodyCopy | undefined = recorder.sent.mock.calls[0]?.[1];
     expect(bodyCopy).toBeDefined();
     await bodyCopy?.done;
+  });
+
+  it('fetchAsync() should provide a file body as it is to scripts', async () => {
+    // Act
+    const { logs } = await runScripts(
+      new URL('https://example.com/api/file'),
+      'OK',
+      {
+        [ScriptType.PRE_REQUEST]: `console.log(await trufos.request.text());`,
+        [ScriptType.POST_RESPONSE]: `console.log(await trufos.request.text());`,
+      },
+      {
+        request: { type: RequestBodyType.FILE, filePath: '/payload.json' },
+        text: '{"value":"{{value}}"}',
+      },
+      RequestMethod.POST
+    );
+
+    // Assert: unlike a text body, a file body is sent without resolving its variables
+    expect(logs).toEqual({
+      [ScriptType.PRE_REQUEST]: ['{"value":"{{value}}"}'],
+      [ScriptType.POST_RESPONSE]: ['{"value":"{{value}}"}'],
+    });
   });
 
   it('fetchAsync() should not provide a form data body as text to scripts', async () => {

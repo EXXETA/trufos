@@ -29,12 +29,12 @@ export class BodyTooLargeError extends Error {
 /**
  * Returns what a pre-request script reads: the request as defined, as its variables are resolved
  * after the script.
- * @param textBody the text body of the request as it is sent
+ * @param bodyFile the file the body of the request is sent from, see `RequestFiles.bodyFile`
  */
 export function preRequestSources(
   request: TrufosRequest,
   model: CollectionModel,
-  textBody?: FileSnapshot
+  bodyFile?: FileSnapshot
 ): ScriptHttpSources {
   return {
     request: {
@@ -43,7 +43,7 @@ export function preRequestSources(
       headers: toScriptHeaders(
         groupHeaders(resolveHeaders(model, request).filter(({ isAutomatic }) => !isAutomatic))
       ),
-      text: textBodyOf(request, () => readBody(textBody)),
+      text: readableBodyOf(request, () => readBody(bodyFile)),
     },
   };
 }
@@ -79,7 +79,7 @@ export function postResponseSources({
       method: request.method,
       url,
       headers: toScriptHeaders(sentHeaders),
-      text: textBodyOf(request, async () => {
+      text: readableBodyOf(request, async () => {
         await bodyCopy?.done;
         return await readBody(storedBody(bodyCopy?.id));
       }),
@@ -95,12 +95,17 @@ export function postResponseSources({
   };
 }
 
-/** Reads the body of a request only if it is a text body, otherwise the script gets `undefined`. */
-function textBodyOf(
+/**
+ * Reads the body of a request only if it is a text or file body. Scripts get `undefined` for form
+ * data, which is serialized only while it is sent, and for a request without a body.
+ */
+function readableBodyOf(
   request: TrufosRequest,
   read: () => Promise<string>
 ): () => Promise<string | undefined> {
-  return async () => (request.body.type === RequestBodyType.TEXT ? await read() : undefined);
+  const { type } = request.body;
+  const readable = type === RequestBodyType.TEXT || type === RequestBodyType.FILE;
+  return async () => (readable ? await read() : undefined);
 }
 
 /** A body a script can read: its size and how to stream it. */

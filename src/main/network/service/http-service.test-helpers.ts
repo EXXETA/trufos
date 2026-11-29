@@ -1,6 +1,6 @@
 import { HttpService } from './http-service';
 import undici, { MockAgent } from 'undici';
-import { TrufosRequest } from 'shim/objects/request';
+import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { randomUUID } from 'node:crypto';
 import { IncomingHttpHeaders } from 'undici/types/header';
 import { beforeAll, beforeEach, vi, type Mock } from 'vitest';
@@ -68,7 +68,11 @@ export function useFetchMocks(): void {
     vi.restoreAllMocks();
     // @ts-expect-error loadScript mock returns null but type expects ReadStream | null
     vi.spyOn(PersistenceService.instance, 'loadScript').mockResolvedValue(null);
-    vi.spyOn(PersistenceService.instance, 'openTextBody').mockResolvedValue(undefined);
+    // The text bodies of the tests are not in a collection, while their file bodies are real files.
+    const openBodyFile = PersistenceService.instance.openBodyFile.bind(PersistenceService.instance);
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockImplementation(async (request) =>
+      request.body.type === RequestBodyType.FILE ? await openBodyFile(request) : undefined
+    );
     vi.spyOn(CollectionStateService.instance, 'read').mockImplementation(
       async (reader) => await reader(model)
     );

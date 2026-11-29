@@ -93,10 +93,11 @@ export function isContentFile(filePath: string): boolean {
 /** The files of a request that are needed to send it, see {@link PersistenceService.openRequestFiles}. */
 export interface RequestFiles {
   /**
-   * The text body as it was opened, if the request has a text body that was ever written. It can be
-   * streamed more than once, e.g. to send it and for a script to read it.
+   * The file the body is sent from, as it was opened: the text body, or the file of a file body.
+   * Undefined if the request has no such body, or its file does not exist. It can be streamed more
+   * than once, e.g. to send it and for a script to read it.
    */
-  textBody?: FileSnapshot;
+  bodyFile?: FileSnapshot;
   /** The scripts of the request, by type. */
   scripts: Partial<Record<ScriptType, string>>;
 }
@@ -242,8 +243,8 @@ export class PersistenceService {
   }
 
   /**
-   * Reads the scripts of a request and opens its text body, from its draft directory if it has a
-   * draft. The caller has to close the text body.
+   * Reads the scripts of a request and opens the file of its body, from its draft directory if it
+   * has a draft. The caller has to close the file.
    * @param request the request to open the files of
    */
   public async openRequestFiles(request: TrufosRequest): Promise<RequestFiles> {
@@ -253,7 +254,7 @@ export class PersistenceService {
       if (stream != null) scripts[type] = await text(stream);
     }
     // opened last, so nothing has to be closed if reading a script fails
-    return { scripts, textBody: await this.openTextBody(request) };
+    return { scripts, bodyFile: await this.openBodyFile(request) };
   }
 
   /**
@@ -444,14 +445,22 @@ export class PersistenceService {
   }
 
   /**
-   * Opens the text body of a request as it is now, from its draft directory if it has a draft.
+   * Opens the file the body of a request is sent from, as it is now: its text body, from its draft
+   * directory if it has a draft, or the file of a file body.
    * @param request the request
-   * @returns the text body, or undefined if the request has no text body or it was never written.
-   * The caller has to close it.
+   * @returns the file, or undefined if the request has no text or file body, or the file does not
+   * exist. The caller has to close it.
    */
-  public async openTextBody(request: TrufosRequest): Promise<FileSnapshot | undefined> {
-    if (request.body.type !== RequestBodyType.TEXT) return undefined;
-    return await openFileSnapshot(this.getTextBodyPath(request));
+  public async openBodyFile(request: TrufosRequest): Promise<FileSnapshot | undefined> {
+    const { body } = request;
+    switch (body.type) {
+      case RequestBodyType.TEXT:
+        return await openFileSnapshot(this.getTextBodyPath(request));
+      case RequestBodyType.FILE:
+        return body.filePath == null ? undefined : await openFileSnapshot(body.filePath);
+      default:
+        return undefined;
+    }
   }
 
   /**

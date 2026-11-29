@@ -169,7 +169,7 @@ describe('createScriptingApi()', () => {
 
     // Act & Assert
     await expect(evalAsync('await trufos.request.json();')).rejects.toMatchObject({
-      message: 'The request has no text body.',
+      message: 'The request has no text or file body.',
     });
   });
 

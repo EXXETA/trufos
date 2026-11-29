@@ -30,20 +30,23 @@ export interface ScriptRequest {
 
   /**
    * The headers. In pre-request scripts the own and inherited headers as defined, without the
-   * headers Trufos sets itself, e.g. the authorization. In post-response scripts as sent.
+   * headers Trufos sets itself, e.g. the authorization. In post-response scripts as Trufos sent
+   * them, without the headers the HTTP client adds itself, e.g. `host`.
    */
   readonly headers: ScriptHeaders;
 
   /**
-   * Reads the text body. In pre-request scripts as defined, in post-response scripts as sent.
-   * @returns the body, or `undefined` if the request has no text body, e.g. a file or form data
+   * Reads the body of a text or file body as UTF-8 text. A text body is read in pre-request scripts
+   * as defined, with its variables unresolved, and in post-response scripts as sent. A file body
+   * is sent as it is.
+   * @returns the body, or `undefined` if the request has no body or form data
    * @throws if the body is larger than 5 MB
    */
   text(): Promise<string | undefined>;
 
   /**
-   * Reads the text body and parses it as JSON.
-   * @throws if the request has no text body, it is not valid JSON or larger than 5 MB
+   * Reads the body and parses it as JSON, see {@link text}.
+   * @throws if the request has no text or file body, it is not valid JSON or larger than 5 MB
    */
   json(): Promise<unknown>;
 }
@@ -53,7 +56,7 @@ export interface ScriptResponse {
   /** The status code, e.g. `200`. */
   readonly status: number;
 
-  /** The status message, e.g. `OK`. */
+  /** The status message, e.g. `OK`. It is empty for HTTP/2, which has no status messages. */
   readonly statusText: string;
 
   /** The headers as received. */
