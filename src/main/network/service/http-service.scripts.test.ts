@@ -153,7 +153,7 @@ describe('HttpService scripts', () => {
     await expect(httpService.fetchAsync(prepared, recorder)).rejects.toMatchObject({
       title: 'Collection Changed',
       description:
-        'Another collection was opened meanwhile, so the pre-request script was not run. The request was not sent.',
+        'Another collection was opened meanwhile, so the pre-request script was not run.',
     });
     expect(executeSpy).toHaveBeenCalledWith({
       code: 'pre',
@@ -192,7 +192,7 @@ describe('HttpService scripts', () => {
     await expect(httpService.fetchAsync(await prepare(request), recorder)).rejects.toMatchObject({
       title: 'Collection Changed',
       description:
-        'Another collection was opened while the pre-request script ran, so its variables were not saved. The request was not sent.',
+        'Another collection was opened while the pre-request script ran, so its variables were not saved.',
     });
     expect(dispatchers.get).not.toHaveBeenCalled();
     expect(recorder.sent).not.toHaveBeenCalled();

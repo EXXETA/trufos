@@ -473,7 +473,7 @@ describe('ScriptingService', () => {
       // Assert
       await expect(executing).rejects.toBeInstanceOf(ScriptCollectionChangedError);
       await expect(executing).rejects.toThrow(
-        'Another collection was opened while the post-response script ran, so its variables were not saved. The response is kept.'
+        'Another collection was opened while the post-response script ran, so its variables were not saved.'
       );
     });
 
@@ -484,7 +484,7 @@ describe('ScriptingService', () => {
 
       // Act & Assert
       await expect(run('', { model: closed })).rejects.toThrow(
-        'Another collection was opened meanwhile, so the pre-request script was not run. The request was not sent.'
+        'Another collection was opened meanwhile, so the pre-request script was not run.'
       );
     });
   });

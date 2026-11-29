@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ScriptType } from 'shim/scripting';
-import { ScriptingService } from './scripting-service';
+import { ScriptCollectionChangedError, ScriptingService } from './scripting-service';
 import { freeze } from 'immer';
 import { CommandType } from 'shim/collection-model';
 import {
@@ -213,7 +213,7 @@ describe('ScriptingService variables', () => {
           type: ScriptType.POST_RESPONSE,
           model: closed,
         })
-      ).rejects.toBeInstanceOf(mockState.CollectionChangedError);
+      ).rejects.toBeInstanceOf(ScriptCollectionChangedError);
       expect(mockState.collectionState.apply).not.toHaveBeenCalled();
       expect(log).not.toHaveBeenCalled();
     });

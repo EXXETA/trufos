@@ -18,12 +18,17 @@ import { app } from 'electron';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
 import type { FileSnapshot } from 'main/util/fs-util';
+import { bodyFileOf } from 'main/network/service/body-file';
 import {
   ScriptCollectionChangedError,
   ScriptingService,
   type ScriptRun,
 } from 'main/scripting/scripting-service';
-import { postResponseSources, preRequestSources } from 'main/network/service/script-sources';
+import {
+  postResponseSources,
+  preRequestSources,
+  type SentRequestWithResponse,
+} from 'main/network/service/script-sources';
 import { groupHeaders, type GroupedHeaders } from 'main/network/service/http-headers';
 import { ScriptType } from 'shim/scripting';
 import { DisplayableError } from 'shim/error/DisplayableError';
@@ -250,33 +255,17 @@ export class HttpService {
     // copy is complete from now on, whether or not a script reads it.
     bodyCopy?.cancel();
 
-    // runs once the response body is stored, so the script can read it. The response is received
-    // already, so it is kept even if the script cannot run anymore. The body has no other owner
-    // yet, so it cannot be deleted while the script reads it.
-    try {
-      await this.runScript(scripts, {
-        type: ScriptType.POST_RESPONSE,
-        log: recorder.scriptLog,
-        model,
-        http: postResponseSources({
-          request,
-          url,
-          sentHeaders,
-          bodyCopy,
-          responseData,
-          duration,
-          responseBody,
-        }),
-      });
-    } catch (error) {
-      if (!(error instanceof ScriptCollectionChangedError)) throw error;
-      logger.warn(error.message);
-      recorder.scriptLog({
-        script: ScriptType.POST_RESPONSE,
-        level: 'warn',
-        args: [error.message],
-      });
-    }
+    // runs once the response body is stored, so the script can read it. The body has no other
+    // owner yet, so it cannot be deleted while the script reads it.
+    await this.runPostResponseScript(scripts, recorder, model, {
+      request,
+      url,
+      sentHeaders,
+      bodyCopy,
+      responseData,
+      duration,
+      responseBody,
+    });
 
     // return a new Response instance
     const response: TrufosResponse = {
@@ -386,15 +375,10 @@ export class HttpService {
       case RequestBodyType.TEXT:
         if (bodyFile == null) return {};
         return { body: resolveVariablesInStream(model, bodyFile.stream()) };
-      case RequestBodyType.FILE:
-        if (body.filePath == null) return {};
-        if (bodyFile == null) {
-          throw new DisplayableError(
-            `The file of the body does not exist: ${body.filePath}`,
-            'File Not Found'
-          );
-        }
-        return { body: bodyFile.stream(), size: bodyFile.size };
+      case RequestBodyType.FILE: {
+        const file = bodyFileOf(request, bodyFile);
+        return file == null ? {} : { body: file.stream(), size: file.size };
+      }
       case RequestBodyType.FORM_DATA: {
         // undici sets the multipart content type including its boundary
         const form = new FormData();
@@ -430,6 +414,32 @@ export class HttpService {
   /** Returns the User-Agent header that requests send unless they disable or override it. */
   private getUserAgent(): string {
     return `Trufos/${app.getVersion()} (${process.platform} ${process.getSystemVersion()}; ${process.arch})`;
+  }
+
+  /**
+   * Executes the post-response script of a request, if it has one. The response is received
+   * already, so it is kept even if the script cannot run because another collection was opened.
+   * @param sent the request as it was sent and its response
+   */
+  private async runPostResponseScript(
+    scripts: PreparedRequest['scripts'],
+    recorder: RequestRecorder,
+    model: CollectionModel,
+    sent: SentRequestWithResponse
+  ): Promise<void> {
+    try {
+      await this.runScript(scripts, {
+        type: ScriptType.POST_RESPONSE,
+        log: recorder.scriptLog,
+        model,
+        http: postResponseSources(sent),
+      });
+    } catch (error) {
+      if (!(error instanceof ScriptCollectionChangedError)) throw error;
+      const message = `${error.message} The response is kept.`;
+      logger.warn(message);
+      recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
+    }
   }
 
   /**

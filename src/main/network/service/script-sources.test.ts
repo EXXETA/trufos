@@ -77,6 +77,19 @@ describe('preRequestSources()', () => {
     ).resolves.toBe('{"a":1}');
   });
 
+  it('should fail to read a file body whose file does not exist, like the send', async () => {
+    // Arrange
+    const fileRequest: TrufosRequest = {
+      ...request,
+      body: { type: RequestBodyType.FILE, filePath: '/payload.json' },
+    };
+
+    // Act & Assert
+    await expect(preRequestSources(fileRequest, model).request.text()).rejects.toMatchObject({
+      title: 'File Not Found',
+    });
+  });
+
   it.each<[string, TrufosRequest['body']]>([
     ['form data', { type: RequestBodyType.FORM_DATA, fields: [] }],
     ['no body', { type: RequestBodyType.NONE }],

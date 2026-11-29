@@ -97,11 +97,11 @@ export interface PreparedRequest extends RequestFiles {
 
 /** Thrown if a change was meant for a collection that is no longer the open one. */
 export class CollectionChangedError extends DisplayableError {
-  /** @param message what was not done because of the change */
-  constructor(
-    message = 'Another collection was opened meanwhile, so the change was not applied. Please try again.'
-  ) {
-    super(message, 'Collection Changed');
+  constructor() {
+    super(
+      'Another collection was opened meanwhile, so the change was not applied. Please try again.',
+      'Collection Changed'
+    );
     Reflect.setPrototypeOf(this, CollectionChangedError.prototype);
     this.name = CollectionChangedError.name;
   }

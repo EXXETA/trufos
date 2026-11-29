@@ -9,7 +9,7 @@ import {
 } from 'quickjs-emscripten-core';
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync';
 import { getSteadyTimestamp, raceTimeout } from 'main/util/time-util';
-import { nameAndMessage, QuickJSValues } from './quickjs-values';
+import { errorName, nameAndMessage, QuickJSValues } from './quickjs-values';
 
 let module: Promise<QuickJSWASMModule> | undefined;
 
@@ -149,9 +149,7 @@ export class ScriptRuntime {
       this.runtime.dispose();
     } catch (error) {
       // objects of the script are still alive, which is a bug of the runtime
-      logger.error(
-        `Failed to dispose a script runtime with ${error instanceof Error ? error.name : typeof error}`
-      );
+      logger.error(`Failed to dispose a script runtime with ${errorName(error)}`);
       // the state of the module is not guaranteed anymore, so the next script loads a fresh one
       module = undefined;
     }

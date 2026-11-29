@@ -11,6 +11,7 @@ import { BodyStore } from 'main/network/service/body-store';
 import { groupHeaders } from 'main/network/service/http-headers';
 import type { BodyCopy } from 'main/network/service/request-body-copy';
 import type { FileSnapshot } from 'main/util/fs-util';
+import { bodyFileOf } from 'main/network/service/body-file';
 import type { ScriptHeaders } from 'shim/scripting';
 import type { ScriptHttpSources } from 'main/scripting/script-http';
 
@@ -43,20 +44,28 @@ export function preRequestSources(
       headers: toScriptHeaders(
         groupHeaders(resolveHeaders(model, request).filter(({ isAutomatic }) => !isAutomatic))
       ),
-      text: readableBodyOf(request, () => readBody(bodyFile)),
+      text: readableBodyOf(request, () => readBody(bodyFileOf(request, bodyFile))),
     },
   };
 }
 
-/**
- * Returns what a post-response script reads: the request as sent and the response.
- * @param url the resolved URL
- * @param sentHeaders the headers the request was sent with
- * @param bodyCopy the copy of the sent body. It is complete or cancelled once the response is
- * received.
- * @param duration the duration of the request in milliseconds
- * @param responseBody the stored body of the response
- */
+/** A request as it was sent and its response, see {@link postResponseSources}. */
+export interface SentRequestWithResponse {
+  request: TrufosRequest;
+  /** The resolved URL. */
+  url: string;
+  /** The headers the request was sent with. */
+  sentHeaders: HttpHeaders;
+  /** The copy of the sent body. It is complete or cancelled once the response is received. */
+  bodyCopy?: BodyCopy;
+  responseData: Pick<Dispatcher.ResponseData, 'statusCode' | 'statusText' | 'headers'>;
+  /** The duration of the request in milliseconds. */
+  duration: number;
+  /** The stored body of the response. */
+  responseBody?: StoredBody;
+}
+
+/** Returns what a post-response script reads: the request as sent and the response. */
 export function postResponseSources({
   request,
   url,
@@ -65,15 +74,7 @@ export function postResponseSources({
   responseData,
   duration,
   responseBody,
-}: {
-  request: TrufosRequest;
-  url: string;
-  sentHeaders: HttpHeaders;
-  bodyCopy?: BodyCopy;
-  responseData: Pick<Dispatcher.ResponseData, 'statusCode' | 'statusText' | 'headers'>;
-  duration: number;
-  responseBody?: StoredBody;
-}): ScriptHttpSources {
+}: SentRequestWithResponse): ScriptHttpSources {
   return {
     request: {
       method: request.method,

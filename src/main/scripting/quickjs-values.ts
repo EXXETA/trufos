@@ -198,6 +198,15 @@ function toError(dumped: unknown): Error {
   return error;
 }
 
+/**
+ * The name of what was thrown, which can be any value, for the app log: unlike the message, it
+ * contains no values the script used.
+ */
+export function errorName(error: unknown): string {
+  if (typeof error === 'object' && error != null && 'name' in error) return String(error.name);
+  return typeof error;
+}
+
 /** The name and message of what was thrown, which can be any value. */
 export function nameAndMessage(error: unknown): { name: string; message: string } {
   return error instanceof Error ? error : { name: 'Error', message: String(error) };

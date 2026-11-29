@@ -4,9 +4,11 @@ import {
   CollectionStateService,
 } from 'main/collection-state/collection-state-service';
 import { ScriptType } from 'shim';
+import { DisplayableError } from 'shim/error/DisplayableError';
 import { getDurationStringFromNow, getSteadyTimestamp } from 'main/util/time-util';
 import type { ScriptHttpSources, ScriptLogger } from 'main/scripting/script-http';
 import { ScriptRuntime, ScriptTimeoutError } from 'main/scripting/quickjs-engine';
+import { errorName } from 'main/scripting/quickjs-values';
 import { createScriptingApi } from 'main/scripting/scripting-api';
 import { type SetVariableOperation, ScriptVariables } from 'main/scripting/script-variables';
 import {
@@ -29,23 +31,22 @@ const SCRIPT_STACK_SIZE = 256 * 1024;
 
 /**
  * Thrown if another collection was opened before or while a script ran, see
- * {@link ScriptingService.executeScript}. A pre-request script stops its request, while the
- * response of a post-response script is kept.
+ * {@link ScriptingService.executeScript}. It says what happened to the script; the caller decides
+ * what that means for its request.
  */
-export class ScriptCollectionChangedError extends CollectionChangedError {
+export class ScriptCollectionChangedError extends DisplayableError {
   /**
    * @param type the type of the script
    * @param change whether the collection was opened before the script, so it was `not-run`, or
    * while it ran, so its variables were `discarded`
    */
   constructor(type: ScriptType, change: 'not-run' | 'discarded') {
-    const script =
+    super(
       change === 'not-run'
         ? `Another collection was opened meanwhile, so the ${type} script was not run.`
-        : `Another collection was opened while the ${type} script ran, so its variables were not saved.`;
-    const request =
-      type === ScriptType.PRE_REQUEST ? 'The request was not sent.' : 'The response is kept.';
-    super(`${script} ${request}`);
+        : `Another collection was opened while the ${type} script ran, so its variables were not saved.`,
+      'Collection Changed'
+    );
     Reflect.setPrototypeOf(this, ScriptCollectionChangedError.prototype);
     this.name = ScriptCollectionChangedError.name;
   }
@@ -161,13 +162,4 @@ export class ScriptingService {
     }
     return { type: CommandType.UPDATE_COLLECTION, changes };
   }
-}
-
-/**
- * The app log only gets the error type: the message may contain values used by the script. Errors
- * of the script are host errors copied out of the engine, or any value the script threw.
- */
-function errorName(error: unknown) {
-  if (typeof error === 'object' && error != null && 'name' in error) return String(error.name);
-  return typeof error;
 }
