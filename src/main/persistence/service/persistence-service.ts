@@ -98,7 +98,7 @@ export interface RequestFiles {
    * than once, e.g. to send it and for a script to read it.
    */
   bodyFile?: FileSnapshot;
-  /** The scripts of the request, by type. */
+  /** The scripts of the request, by type, without the blank ones, which are not run. */
   scripts: Partial<Record<ScriptType, string>>;
 }
 
@@ -251,7 +251,10 @@ export class PersistenceService {
     const scripts: RequestFiles['scripts'] = {};
     for (const type of Object.values(ScriptType)) {
       const stream = await this.loadScript(request, type);
-      if (stream != null) scripts[type] = await text(stream);
+      if (stream == null) continue;
+      // e.g. a script that was cleared in the editor, which is saved as an empty file
+      const script = await text(stream);
+      if (script.trim() !== '') scripts[type] = script;
     }
     // opened last, so nothing has to be closed if reading a script fails
     return { scripts, bodyFile: await this.openBodyFile(request) };

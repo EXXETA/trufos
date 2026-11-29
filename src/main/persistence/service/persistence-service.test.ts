@@ -1006,6 +1006,22 @@ describe('PersistenceService', () => {
     expect(await text(files.bodyFile!.stream())).toBe('draft body');
   });
 
+  it('openRequestFiles() should leave out blank scripts, which are not run', async () => {
+    // Arrange
+    const request = getExampleRequest(collection.id);
+    collection.children.push(request);
+    await persistenceService.saveCollection(collection, true);
+    await persistenceService.saveScript(request, ScriptType.PRE_REQUEST, '');
+    await persistenceService.saveScript(request, ScriptType.POST_RESPONSE, ' \n\t');
+
+    // Act
+    const files = await persistenceService.openRequestFiles(request);
+
+    // Assert
+    expect(files.scripts).toEqual({});
+    await files.bodyFile?.close();
+  });
+
   it('openRequestFiles() should open the file of a file body', async () => {
     // Arrange
     const filePath = path.join(USER_DATA_DIR, 'file-body.json');
