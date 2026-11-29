@@ -202,20 +202,6 @@ describe('ScriptingService variables', () => {
       expect(mockState.collectionState.apply).not.toHaveBeenCalled();
     });
 
-    it('should report a variable change from a callback after the script finished instead of applying it', async () => {
-      // Arrange: the script hands out a callback that is called once it finished
-      await run("console.log(() => trufos.setCollectionVariable('late', 'value'))");
-      const [[{ args }]] = log.mock.calls;
-      log.mockClear();
-
-      // Act
-      (args[0] as () => void)();
-
-      // Assert
-      expect(mockState.collectionState.apply).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
-    });
-
     it('should not run the script when another collection was opened meanwhile', async () => {
       // Arrange
       const { collection } = mockState.model();

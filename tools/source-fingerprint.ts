@@ -26,6 +26,8 @@ const BUNDLE_INPUTS = [
   'tools/vite-plugin-monaco.mts',
   // generates the type declarations of the script editor
   'tools/scripting-api-declarations.ts',
+  // bundles the QuickJS engine scripts run in
+  'tools/vite-plugin-quickjs.mts',
 ];
 
 /** Inputs that never end up in a bundle, so changing them must not mark the bundles outdated. */

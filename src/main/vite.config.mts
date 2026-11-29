@@ -1,9 +1,11 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { quickjsPlugin } from '../../tools/vite-plugin-quickjs.mts';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
 export default defineConfig({
+  plugins: [quickjsPlugin()],
   resolve: {
     alias: {
       main: import.meta.dirname,

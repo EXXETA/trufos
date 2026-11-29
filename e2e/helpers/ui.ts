@@ -92,3 +92,24 @@ export function responseTab(window: Page, name: string): Locator {
 export function toasts(window: Page): Locator {
   return window.locator('[data-sonner-toast]');
 }
+
+/**
+ * Replaces a script of the selected request.
+ *
+ * The code is inserted as one piece instead of typed key by key, because monaco closes brackets
+ * and quotes on its own while typing, which would mangle the code.
+ *
+ * @param window the main window
+ * @param type the label of the script in the select, e.g. `Post-Response`
+ * @param code the code of the script
+ */
+export async function setScript(window: Page, type: string, code: string): Promise<void> {
+  await window.getByRole('tab', { name: 'Scripts' }).click();
+  const panel = window.getByRole('tabpanel').filter({ has: window.getByRole('combobox') });
+  await panel.getByRole('combobox').click();
+  await window.getByRole('option', { name: type, exact: true }).click();
+  await panel.locator('.monaco-editor').click();
+  await window.keyboard.press('ControlOrMeta+a');
+  await window.keyboard.insertText(code);
+  await expect(panel.locator('.monaco-editor .view-lines')).toContainText('trufos');
+}

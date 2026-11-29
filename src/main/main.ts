@@ -11,7 +11,6 @@ import { StateService } from './persistence/service/state-service';
 import { once } from 'node:events';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
-import { isScriptPromise } from 'main/scripting/script-realm';
 import { FileSystemService } from 'main/filesystem/filesystem-service';
 import { MainProcessEvent, RendererEvent } from 'shim/event-service';
 import { sendToRenderer } from 'main/event/send-to-renderer';
@@ -52,15 +51,7 @@ function showError(error?: unknown, title = 'Error') {
 }
 
 process.on('uncaughtException', showError);
-process.on('unhandledRejection', (reason, promise) => {
-  // a script that does not handle a rejection, e.g. of `trufos.response.json()`, is not an error
-  // of the app. The reason is not logged, as it may contain values of the script.
-  if (isScriptPromise(promise)) {
-    logger.warn('A script did not handle the rejection of a promise');
-    return;
-  }
-  showError(reason);
-});
+process.on('unhandledRejection', showError);
 
 const createWindow = async () => {
   try {

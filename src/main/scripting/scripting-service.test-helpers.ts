@@ -18,7 +18,7 @@ export const http: ScriptHttpSources = {
     method: 'POST',
     url: '{{baseUrl}}/login',
     headers: { accept: 'application/json' },
-    readText: () => Promise.resolve('{"user":"me"}'),
+    text: () => Promise.resolve('{"user":"me"}'),
   },
 };
 
@@ -31,7 +31,7 @@ export const withResponse: ScriptHttpSources = {
     headers: { 'content-type': 'application/json' },
     duration: 12,
     size: 17,
-    readText: () => Promise.resolve('{"token":"abc"}'),
+    text: () => Promise.resolve('{"token":"abc"}'),
   },
 };
 
@@ -84,9 +84,15 @@ export function run(
     type = ScriptType.PRE_REQUEST,
     model = mockState.model(),
     http: sources = http,
-  }: { type?: ScriptType; model?: CollectionModel; http?: ScriptHttpSources } = {}
+    service = ScriptingService.instance,
+  }: {
+    type?: ScriptType;
+    model?: CollectionModel;
+    http?: ScriptHttpSources;
+    service?: ScriptingService;
+  } = {}
 ): Promise<CollectionModel> {
-  return ScriptingService.instance.executeScript(code, type, log, model, sources);
+  return service.executeScript(code, type, log, model, sources);
 }
 
 /** Runs a pre-request script and expects it to not report an error. */
@@ -95,17 +101,28 @@ export async function expectNoError(code: string): Promise<void> {
   expect(log).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
 }
 
+/** A body read the test finishes, see {@link startWaiting}. */
+export function deferredRead(): { text: () => Promise<string>; finish: () => void } {
+  let finish!: () => void;
+  const read = new Promise<string>((resolve) => (finish = () => resolve('')));
+  return { text: vi.fn(() => read), finish };
+}
+
 /**
- * Starts a script that waits for the test before it runs the given code.
+ * Starts a script that awaits `trufos.request.text()` until the test calls `resume()`, then runs
+ * the given code.
  * @returns how to let the script continue, and the running script
  */
 export async function startWaiting(
   code: string,
-  options: { type?: ScriptType; http?: ScriptHttpSources } = {}
+  { type = ScriptType.PRE_REQUEST }: { type?: ScriptType } = {}
 ): Promise<{ resume: () => void; executing: Promise<CollectionModel> }> {
-  const executing = run(`await new Promise((resolve) => console.log(resolve));\n${code}`, options);
-  await vi.waitFor(() => expect(log).toHaveBeenCalled());
-  const [[{ args }]] = log.mock.calls;
-  log.mockClear();
-  return { resume: args[0] as () => void, executing };
+  const { text, finish } = deferredRead();
+  const sources = type === ScriptType.POST_RESPONSE ? withResponse : http;
+  const executing = run(`await trufos.request.text();\n${code}`, {
+    type,
+    http: { ...sources, request: { ...sources.request, text } },
+  });
+  await vi.waitFor(() => expect(text).toHaveBeenCalled());
+  return { resume: finish, executing };
 }

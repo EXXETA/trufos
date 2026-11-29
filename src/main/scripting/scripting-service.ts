@@ -3,17 +3,12 @@ import {
   CollectionChangedError,
   CollectionStateService,
 } from 'main/collection-state/collection-state-service';
-import { createContext, Script } from 'node:vm';
-import { ScriptConsole, ScriptingContext, ScriptType, VariableObject } from 'shim';
-import { getDurationStringFromNow, getSteadyTimestamp, raceTimeout } from 'main/util/time-util';
+import { ScriptType } from 'shim';
+import { getDurationStringFromNow, getSteadyTimestamp } from 'main/util/time-util';
 import type { ScriptLogger } from 'main/network/service/request-recorder';
-import { ScriptLog } from 'shim/history';
-import {
-  createScriptRequest,
-  createScriptResponse,
-  type ScriptHttpSources,
-} from 'main/scripting/script-http';
-import { createRealm, type ScriptRealm } from 'main/scripting/script-realm';
+import type { ScriptHttpSources } from 'main/scripting/script-http';
+import { ScriptRuntime, ScriptTimeoutError } from 'main/scripting/quickjs-engine';
+import { createScriptingApi } from 'main/scripting/scripting-api';
 import { type SetVariableOperation, ScriptVariables } from 'main/scripting/script-variables';
 import {
   CollectionChanges,
@@ -26,6 +21,12 @@ import {
 const collectionState = CollectionStateService.instance;
 
 const SCRIPT_TIMEOUT_SECONDS = 5;
+
+/** The memory a script may allocate, in bytes. A 5 MB body parsed as JSON needs several times that. */
+const SCRIPT_MEMORY_LIMIT = 128 * 1024 * 1024;
+
+/** The stack a script may use, in bytes, see `ScriptRuntimeOptions.stackSize`. */
+const SCRIPT_STACK_SIZE = 256 * 1024;
 
 /**
  * Why a script was affected by another collection being opened: it was opened before the script
@@ -47,77 +48,14 @@ export class ScriptCollectionChangedError extends CollectionChangedError {
 }
 
 /**
- * Service for executing user-provided scripts in an isolated VM context.
- * Scripts run in a Node.js vm context with access to the scripting API.
+ * Service for executing user-provided scripts. Each script runs in a QuickJS runtime of its own,
+ * with the scripting API and no access to Node, Electron or the app.
  */
 export class ScriptingService {
   public static readonly instance = new ScriptingService();
 
-  /**
-   * Creates the scripting API.
-   * @param variables the variables the script reads and sets
-   * @param http the request and response the script runs for
-   * @param realm the realm of the script, which the request and response are adapted to
-   */
-  private createApi(
-    script: ScriptType,
-    log: ScriptLogger,
-    variables: ScriptVariables,
-    http: ScriptHttpSources,
-    realm: ScriptRealm
-  ): ScriptingContext {
-    const { selectedEnvironmentKey } = variables;
-    return {
-      console: ScriptingService.createConsole(script, log),
-
-      trufos: Object.freeze({
-        version: app.getVersion(),
-
-        request: createScriptRequest(http.request, realm),
-
-        response: http.response && createScriptResponse(http.response, realm),
-
-        getCollectionVariable: (name: string) => variables.collection.variables[name]?.value,
-
-        setCollectionVariable: (name: string, value: string | VariableObject) =>
-          variables.set({ target: { type: 'collection' }, name, value }),
-
-        getEnvironmentVariable: (name: string, environment = selectedEnvironmentKey) =>
-          environment == null
-            ? undefined
-            : variables.collection.environments[environment]?.variables[name]?.value,
-
-        // Like reading, writing to an environment that does not exist has no effect. The selected
-        // environment is the one when the script started, even if another is selected meanwhile.
-        setEnvironmentVariable: (
-          name: string,
-          value: string | VariableObject,
-          environment = selectedEnvironmentKey
-        ) => {
-          if (environment == null) return;
-          variables.set({ target: { type: 'environment', key: environment }, name, value });
-        },
-      }),
-    };
-  }
-
-  /**
-   * Creates the console of a script. Its output only goes to the given logger, e.g. the request
-   * history, never to the app log, because scripts commonly log secrets like tokens.
-   */
-  private static createConsole(script: ScriptType, log: ScriptLogger): ScriptConsole {
-    const forLevel =
-      (level: ScriptLog['level']) =>
-      (...args: unknown[]) =>
-        log({ script, level, args });
-    return Object.freeze({
-      log: forLevel('info'),
-      info: forLevel('info'),
-      debug: forLevel('debug'),
-      warn: forLevel('warn'),
-      error: forLevel('error'),
-    });
-  }
+  /** @param timeoutMs how long a script may run, including what it awaits */
+  constructor(private readonly timeoutMs = SCRIPT_TIMEOUT_SECONDS * 1000) {}
 
   /**
    * Executes a user script. It may use `await` at its top level. The script runs against the
@@ -130,8 +68,8 @@ export class ScriptingService {
    * @param log receives the console output and errors of the script
    * @param model the model of the collection the script belongs to
    * @param http the request and, for post-response scripts, the response the script runs for
-   * @returns the latest model after the script ran, or the given one if the script did not compile
-   * or its variables could not be written
+   * @returns the latest model after the script ran, or the given one if its variables could not be
+   * written
    * @throws a {@link ScriptCollectionChangedError} if another collection was opened: `not-run` if
    * it was opened before the script, as the script would read and change the variables of that
    * collection, or `variables-discarded` if it was opened while the script ran
@@ -143,23 +81,11 @@ export class ScriptingService {
     model: CollectionModel,
     http: ScriptHttpSources
   ): Promise<CollectionModel> {
-    let script: Script;
-    try {
-      const now = getSteadyTimestamp();
-      // the line offset keeps the line numbers of errors those of the code
-      script = new Script(`(async () => {\n${code}\n})()`, { lineOffset: -1 });
-      logger.debug(`Script compiled successfully after ${getDurationStringFromNow(now)}`);
-    } catch (err) {
-      logger.info(`Script compilation failed with ${errorName(err)}`);
-      log({ script: type, level: 'error', args: [err] });
-      return model;
-    }
-
     const current = await collectionState.read((current) => current);
     if (current.collection.id !== model.collection.id) {
       throw new ScriptCollectionChangedError('not-run');
     }
-    const operations = await this.runScript(script, type, log, current, http);
+    const operations = await this.runScript(code, type, log, current, http);
 
     try {
       // also without variables to apply, so the caller gets the model as it is now
@@ -176,59 +102,37 @@ export class ScriptingService {
   }
 
   /**
-   * Runs a compiled script against the collection of the given model until it settles or times
-   * out.
+   * Runs a script in a QuickJS runtime of its own against the collection of the given model, until
+   * it settles or its deadline passes, and reports its error to the script log.
    * @returns the variables the script set, in order
    */
   private async runScript(
-    script: Script,
+    code: string,
     type: ScriptType,
     log: ScriptLogger,
     model: CollectionModel,
     http: ScriptHttpSources
   ): Promise<readonly SetVariableOperation[]> {
-    const variables = new ScriptVariables(model, () =>
-      log({
-        script: type,
-        level: 'error',
-        args: [
-          'The variables cannot be changed anymore, as the script has finished. Callbacks that run after the script, e.g. from a promise it did not await, are not supported.',
-        ],
-      })
-    );
+    const variables = new ScriptVariables(model);
+    const runtime = await ScriptRuntime.create({
+      timeoutMs: this.timeoutMs,
+      memoryLimit: SCRIPT_MEMORY_LIMIT,
+      stackSize: SCRIPT_STACK_SIZE,
+    });
+    const started = getSteadyTimestamp();
     try {
-      const context = createContext({}, { name: 'Trufos Scripting Context' });
-      const realm = createRealm(context);
-      const api = this.createApi(type, log, variables, http, realm);
-      // like the rest of the API, its globals cannot be replaced or deleted
-      for (const [name, value] of Object.entries(api)) {
-        Object.defineProperty(context, name, { value, enumerable: true });
-      }
-      const now = getSteadyTimestamp();
-      // One deadline for the whole script. The vm timeout interrupts the synchronous part of the
-      // script only. Waiting for the rest ends at the deadline as well, but code that runs after an
-      // `await` cannot be interrupted: an endless loop there blocks the main process, as in a
-      // promise callback before.
-      const deadline = now + SCRIPT_TIMEOUT_SECONDS * 1000;
-      const execution: Promise<unknown> = script.runInContext(context, {
-        timeout: SCRIPT_TIMEOUT_SECONDS * 1000,
-      });
-      await raceTimeout(
-        execution,
-        Math.max(0, deadline - getSteadyTimestamp()),
-        () => new ScriptTimeoutError()
-      );
-      logger.debug(`Script executed successfully after ${getDurationStringFromNow(now)}`);
-    } catch (err) {
-      logger.info(`Script execution failed with ${errorName(err)}`);
+      runtime.expose(createScriptingApi({ type, log, variables, http, version: app.getVersion() }));
+      await runtime.run(code, `${type}.js`);
+      logger.debug(`Script executed successfully after ${getDurationStringFromNow(started)}`);
+    } catch (error) {
+      logger.info(`Script execution failed with ${errorName(error)}`);
       // a timeout is reported by its message only, as its stack is that of the app, not the script
-      log({
-        script: type,
-        level: 'error',
-        args: [err instanceof ScriptTimeoutError ? err.message : err],
-      });
+      const reported = error instanceof ScriptTimeoutError ? error.message : error;
+      log({ script: type, level: 'error', args: [reported] });
+    } finally {
+      runtime.dispose();
     }
-    return variables.finish();
+    return variables.operations;
   }
 
   /**
@@ -251,17 +155,9 @@ export class ScriptingService {
   }
 }
 
-/** Thrown when waiting for a script ends because it did not finish in time. */
-class ScriptTimeoutError extends Error {
-  constructor() {
-    super(`The script did not finish within ${SCRIPT_TIMEOUT_SECONDS} seconds.`);
-    this.name = ScriptTimeoutError.name;
-  }
-}
-
 /**
  * The app log only gets the error type: the message may contain values used by the script. Errors
- * thrown by the script come from the VM's realm, so `instanceof Error` does not work for them.
+ * of the script are host errors copied out of the engine, or any value the script threw.
  */
 function errorName(error: unknown) {
   if (typeof error === 'object' && error != null && 'name' in error) return String(error.name);

@@ -1,7 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ScriptType } from 'shim/scripting';
-import { isScriptPromise } from './script-realm';
-import type { ScriptHttpSources } from './script-http';
 import {
   log,
   withResponse,
@@ -81,29 +79,6 @@ describe('ScriptingService request and response', () => {
 
       // Assert
       expect(log).toHaveBeenCalledWith(expect.objectContaining({ args: [200] }));
-    });
-  });
-
-  describe('executeScript() - rejected promises', () => {
-    it('should recognize promises of the scripting API and derived ones as promises of a script', async () => {
-      // Arrange
-      const notJson: ScriptHttpSources = {
-        ...withResponse,
-        response: { ...withResponse.response!, readText: () => Promise.resolve('nope') },
-      };
-
-      // Act: the script hands out the promises it does not handle
-      await run(
-        `console.log(trufos.response.json(), trufos.response.json().then(() => {}), Promise.reject(new Error()));`,
-        { type: ScriptType.POST_RESPONSE, http: notJson }
-      );
-      const [[{ args }]] = log.mock.calls;
-      const promises = args as Promise<unknown>[];
-      await Promise.allSettled(promises);
-
-      // Assert
-      for (const promise of promises) expect(isScriptPromise(promise)).toBe(true);
-      expect(isScriptPromise(Promise.reject(new Error()).catch(() => {}))).toBe(false);
     });
   });
 });

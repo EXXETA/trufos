@@ -11,7 +11,7 @@ import { BodyStore } from 'main/network/service/body-store';
 import { groupHeaders } from 'main/network/service/http-headers';
 import type { BodyCopy } from 'main/network/service/request-body-copy';
 import type { FileSnapshot } from 'main/util/fs-util';
-import type { ScriptHttpSources } from 'main/scripting/script-http';
+import { type ScriptHttpSources, toScriptHeaders } from 'main/scripting/script-http';
 
 const bodyStore = BodyStore.instance;
 
@@ -39,10 +39,10 @@ export function preRequestSources(
     request: {
       method: request.method,
       url: buildUrl(request.url),
-      headers: groupHeaders(
-        resolveHeaders(model, request).filter(({ isAutomatic }) => !isAutomatic)
+      headers: toScriptHeaders(
+        groupHeaders(resolveHeaders(model, request).filter(({ isAutomatic }) => !isAutomatic))
       ),
-      readText: textBodyOf(request, () => readBody(textBody?.size ?? 0, () => textBody?.stream())),
+      text: textBodyOf(request, () => readBody(textBody?.size ?? 0, () => textBody?.stream())),
     },
   };
 }
@@ -77,8 +77,8 @@ export function postResponseSources({
     request: {
       method: request.method,
       url,
-      headers: sentHeaders,
-      readText: textBodyOf(request, async () => {
+      headers: toScriptHeaders(sentHeaders),
+      text: textBodyOf(request, async () => {
         await bodyCopy?.done;
         return await readStoredBody(bodyCopy?.id);
       }),
@@ -86,10 +86,10 @@ export function postResponseSources({
     response: {
       status: responseData.statusCode,
       statusText: responseData.statusText,
-      headers: responseData.headers,
+      headers: toScriptHeaders(responseData.headers),
       duration,
       size: responseBody?.size ?? 0,
-      readText: () => readStoredBody(responseBody?.id),
+      text: () => readStoredBody(responseBody?.id),
     },
   };
 }

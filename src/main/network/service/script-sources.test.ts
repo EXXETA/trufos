@@ -44,9 +44,9 @@ describe('preRequestSources()', () => {
     expect(source).toMatchObject({
       method: RequestMethod.POST,
       url: 'https://example.com/{{ path }}',
-      headers: { 'x-token': ['{{ token }}'] },
+      headers: { 'x-token': '{{ token }}' },
     });
-    await expect(source.readText()).resolves.toBe('a{{b}}');
+    await expect(source.text()).resolves.toBe('a{{b}}');
   });
 
   it('should not open a text body larger than the limit', async () => {
@@ -54,13 +54,13 @@ describe('preRequestSources()', () => {
     const textBody = snapshot(BODY_SIZE_LIMIT + 1);
 
     // Act & Assert
-    await expect(preRequestSources(request, model, textBody).request.readText()).rejects.toThrow(
+    await expect(preRequestSources(request, model, textBody).request.text()).rejects.toThrow(
       BodyTooLargeError
     );
     expect(textBody.stream).not.toHaveBeenCalled();
   });
 
   it('should read a missing text body as empty', async () => {
-    await expect(preRequestSources(request, model).request.readText()).resolves.toBe('');
+    await expect(preRequestSources(request, model).request.text()).resolves.toBe('');
   });
 });

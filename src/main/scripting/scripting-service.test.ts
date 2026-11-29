@@ -3,10 +3,13 @@ import { ScriptType } from 'shim/scripting';
 import { ScriptCollectionChangedError, ScriptingService } from './scripting-service';
 import {
   log,
-  withResponse,
   mockState,
   run,
   expectNoError,
+  deferredRead,
+  http,
+  startWaiting,
+  withResponse,
   useScriptingMocks,
 } from './scripting-service.test-helpers';
 
@@ -179,36 +182,44 @@ describe('ScriptingService', () => {
     });
 
     it('should stop waiting for a script after the timeout', async () => {
-      // Arrange
-      vi.useFakeTimers();
-      try {
-        // Act
-        const done = run(`await new Promise(() => {});`);
-        await vi.advanceTimersByTimeAsync(5000);
-        await done;
-      } finally {
-        vi.useRealTimers();
-      }
+      // Act
+      await run(`await new Promise(() => {});`, { service: new ScriptingService(200) });
 
       // Assert
       expect(log).toHaveBeenCalledWith({
         script: ScriptType.PRE_REQUEST,
         level: 'error',
-        args: ['The script did not finish within 5 seconds.'],
+        args: ['The script did not finish within 0.2 seconds.'],
       });
     });
 
     it('should count the synchronous part of a script towards its timeout', async () => {
-      // Arrange: logging takes most of the time, before the script awaits
-      vi.useFakeTimers();
-      log.mockImplementationOnce(() => (clock.offset += 4900));
+      // Arrange
+      const started = Date.now();
+
+      // Act
+      await run(
+        `const end = Date.now() + 150; while (Date.now() < end) {} await new Promise(() => {});`,
+        { service: new ScriptingService(200) }
+      );
+
+      // Assert
+      expect(Date.now() - started).toBeLessThan(400);
+      expect(log).toHaveBeenLastCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: ['The script did not finish within 0.2 seconds.'],
+      });
+    });
+
+    it('should report an error of the script that was not interrupted as that error', async () => {
+      // Arrange
+      log.mockImplementationOnce(() => (clock.offset += 10_000));
+
+      // Act
       try {
-        // Act
-        const done = run(`console.log('busy'); await new Promise(() => {});`);
-        await vi.advanceTimersByTimeAsync(100);
-        await done;
+        await run(`console.log('slow');\nthrow new Error('x');`);
       } finally {
-        vi.useRealTimers();
         clock.offset = 0;
       }
 
@@ -216,8 +227,99 @@ describe('ScriptingService', () => {
       expect(log).toHaveBeenLastCalledWith({
         script: ScriptType.PRE_REQUEST,
         level: 'error',
-        args: ['The script did not finish within 5 seconds.'],
+        args: [expect.objectContaining({ message: 'x' })],
       });
+    });
+
+    it('should stop an endless loop after an await at the deadline', async () => {
+      // Arrange
+      const started = Date.now();
+
+      // Act
+      await run(`await null; while (true) {}`, { service: new ScriptingService(200) });
+
+      // Assert
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(log).toHaveBeenCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: ['The script did not finish within 0.2 seconds.'],
+      });
+    });
+
+    it('should stop a script that allocates too much memory', async () => {
+      // Act
+      await run(`const a = []; while (true) a.push(new Array(1e5).fill('x'));`);
+
+      // Assert
+      expect(log).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
+      log.mockClear();
+      await expectNoError('');
+    });
+
+    it('should not let unhandled rejections of a script reach the app', async () => {
+      // Arrange
+      const rejections = vi.fn();
+      process.on('unhandledRejection', rejections);
+
+      // Act
+      try {
+        await run(`Promise.reject(new Error('x'));`);
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off('unhandledRejection', rejections);
+      }
+
+      // Assert
+      expect(rejections).not.toHaveBeenCalled();
+    });
+
+    it('should never run callbacks a script left behind', async () => {
+      // Arrange
+      const { text, finish } = deferredRead();
+
+      // Act
+      await run(`trufos.request.text().then(() => trufos.setCollectionVariable('late', '1'));`, {
+        http: { ...http, request: { ...http.request, text } },
+      });
+      finish();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // Assert
+      expect(mockState.model().collection.variables.late).toBeUndefined();
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a string', 'throw "x";', 'x'],
+      ['a number', 'await Promise.reject(42);', 42],
+    ])('should report a script that throws %s', async (_, code, thrown) => {
+      // Act
+      await run(code);
+
+      // Assert
+      expect(log).toHaveBeenCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: [thrown],
+      });
+    });
+
+    it('should isolate scripts that run at the same time', async () => {
+      // Arrange
+      const { text, finish } = deferredRead();
+      const first = run(`await trufos.request.text(); globalThis.x = 1;`, {
+        http: { ...http, request: { ...http.request, text } },
+      });
+
+      // Act
+      const second = run(`await null; if (typeof x !== 'undefined') throw new Error('shared');`);
+      finish();
+      await Promise.all([first, second]);
+
+      // Assert
+      expect(log).not.toHaveBeenCalled();
     });
 
     it('should report the line of an error in the script', async () => {
@@ -242,12 +344,8 @@ describe('ScriptingService', () => {
     });
 
     it('should keep variables changed while the script awaited', async () => {
-      // Arrange: the script waits for a callback the test calls
-      const executing = run(`await new Promise((resolve) => console.log(resolve));
-        trufos.setCollectionVariable('a', '1');`);
-      await vi.waitFor(() => expect(log).toHaveBeenCalled());
-      const [[{ args }]] = log.mock.calls;
-      log.mockClear();
+      // Arrange
+      const { resume, executing } = await startWaiting(`trufos.setCollectionVariable('a', '1');`);
 
       // Act: the user changes another variable meanwhile
       const model = mockState.model();
@@ -258,7 +356,7 @@ describe('ScriptingService', () => {
           variables: { ...model.collection.variables, b: { value: '2' } },
         },
       };
-      (args[0] as () => void)();
+      resume();
       await executing;
 
       // Assert
@@ -268,23 +366,104 @@ describe('ScriptingService', () => {
     });
   });
 
+  describe('executeScript() - failures of the engine', () => {
+    /** Expects the script to report one error with the given message and to free its runtime. */
+    function expectReported(message: RegExp, disposeErrors: ReturnType<typeof vi.spyOn>): void {
+      expect(log).toHaveBeenCalledWith({
+        script: ScriptType.PRE_REQUEST,
+        level: 'error',
+        args: [expect.objectContaining({ message: expect.stringMatching(message) })],
+      });
+      expect(disposeErrors).not.toHaveBeenCalledWith(
+        expect.stringContaining('Failed to dispose a script runtime')
+      );
+    }
+
+    it('should report endless recursion as an error of the script', async () => {
+      // Arrange
+      const errors = vi.spyOn(logger, 'error');
+
+      // Act
+      await run('function f() { return f() + 1; }\nf();');
+
+      // Assert
+      expectReported(/stack/i, errors);
+      log.mockClear();
+      await expectNoError('');
+    });
+
+    it('should report a body nested too deeply to parse without reaching the app', async () => {
+      // Arrange
+      const rejections = vi.fn();
+      process.on('unhandledRejection', rejections);
+      const body = '['.repeat(50_000) + ']'.repeat(50_000);
+
+      // Act
+      try {
+        await run('await trufos.response.json();', {
+          type: ScriptType.POST_RESPONSE,
+          http: {
+            ...withResponse,
+            response: { ...withResponse.response!, text: () => Promise.resolve(body) },
+          },
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off('unhandledRejection', rejections);
+      }
+
+      // Assert
+      expect(rejections).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({ level: 'error', script: ScriptType.POST_RESPONSE })
+      );
+      expect(log).not.toHaveBeenCalledWith(
+        expect.objectContaining({ args: ['The script did not finish within 5 seconds.'] })
+      );
+    });
+
+    it('should keep running a script that logs a value nested too deeply to copy', async () => {
+      // Act
+      await run(
+        "let o = {}; for (let i = 0; i < 100000; i++) o = { o };\ntry { console.log(o); } catch {}\ntrufos.setCollectionVariable('after', '1');"
+      );
+
+      // Assert
+      expect(mockState.model().collection.variables.after?.value).toBe('1');
+    });
+
+    it.each([
+      [
+        'calls back twice',
+        'Promise.prototype.then = function (resolve) { resolve({}); resolve({}); };',
+      ],
+      ['never calls back', 'Promise.prototype.then = function () {};'],
+      ['is removed', 'globalThis.Promise = undefined;'],
+    ])('should wait for the script even if its Promise %s', async (_, code) => {
+      // Arrange
+      const errors = vi.spyOn(logger, 'error');
+
+      // Act
+      await run(code, { service: new ScriptingService(500) });
+
+      // Assert
+      expect(log).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+    });
+  });
+
   describe('executeScript() - collection changed while the script ran', () => {
     it.each([
       ['set variables', `trufos.setCollectionVariable('a', '1');`],
       ['set no variables', ''],
     ])('should report the same for a script that %s', async (_, code) => {
-      // Arrange: the script waits for a callback the test calls
-      const executing = run(`await new Promise((resolve) => console.log(resolve));\n${code}`, {
-        type: ScriptType.POST_RESPONSE,
-        http: withResponse,
-      });
-      await vi.waitFor(() => expect(log).toHaveBeenCalled());
-      const [[{ args }]] = log.mock.calls;
+      // Arrange
+      const { resume, executing } = await startWaiting(code, { type: ScriptType.POST_RESPONSE });
 
       // Act: another collection is opened meanwhile
       const model = mockState.model();
       mockState.ref.model = { ...model, collection: { ...model.collection, id: 'other' } };
-      (args[0] as () => void)();
+      resume();
 
       // Assert
       await expect(executing).rejects.toBeInstanceOf(ScriptCollectionChangedError);
