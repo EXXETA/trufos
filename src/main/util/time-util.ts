@@ -40,3 +40,26 @@ export function getDurationFromNow(timestamp: number, unit = 'ms' as TimeUnit) {
       throw new Error(`Unknown unit: ${unit}`);
   }
 }
+
+/**
+ * Waits for a promise, but not longer than the given time. The promise itself is not stopped.
+ * @param promise the promise to wait for
+ * @param milliseconds how long to wait at most
+ * @param createError creates the error to reject with once the time is up
+ * @returns the result of the promise
+ */
+export async function raceTimeout<T>(
+  promise: PromiseLike<T>,
+  milliseconds: number,
+  createError: () => Error
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(createError()), milliseconds);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

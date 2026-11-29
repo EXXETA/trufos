@@ -37,7 +37,8 @@ Non-goals for the first stages:
   into the API by accident.
 - A marketplace, third-party publishing, or an npm-published API package.
 - Running user scripts (pre-request, post-response) through the plugin system. That is a separate
-  concern: those scripts are third-party code today and run in `node:vm`, which is not a sandbox.
+  concern: those scripts are third-party code and run in a QuickJS runtime of their own (WebAssembly,
+  `src/main/scripting/`), without access to Node, Electron or the app.
 
 ## Staging
 
@@ -165,16 +166,16 @@ already covers the directory.
   decides which host capability the plugin gets; the value says what the plugin does with it, in
   words the Plugins page shows the user. Initial set:
 
-  | Permission               | Host capability   | Tells the user                            |
-  | ------------------------ | ----------------- | ----------------------------------------- |
-  | `collection:read`        | `host.collection` | reads the open collection                 |
-  | `collection:write`       | `host.collection` | changes the open collection               |
-  | `bodies:read`            | `host.bodies`     | reads request and response bodies         |
-  | `fs:collection`          | `host.fs`         | accesses any file on the computer         |
-  | `fs:pick`                | `host.fs`         | accesses any file on the computer         |
-  | `network:<host pattern>` | `host.fetch`      | connects to the named hosts               |
-  | `exec:<binary>`          | `host.exec`       | runs the named program (git)              |
-  | `secrets`                | `host.secrets`    | stores its own secrets                    |
+  | Permission               | Host capability   | Tells the user                    |
+  | ------------------------ | ----------------- | --------------------------------- |
+  | `collection:read`        | `host.collection` | reads the open collection         |
+  | `collection:write`       | `host.collection` | changes the open collection       |
+  | `bodies:read`            | `host.bodies`     | reads request and response bodies |
+  | `fs:collection`          | `host.fs`         | accesses any file on the computer |
+  | `fs:pick`                | `host.fs`         | accesses any file on the computer |
+  | `network:<host pattern>` | `host.fetch`      | connects to the named hosts       |
+  | `exec:<binary>`          | `host.exec`       | runs the named program (git)      |
+  | `secrets`                | `host.secrets`    | stores its own secrets            |
 
   Only `host.fs` exists so far; the others are added with the first contribution that needs them.
   `host.fs` is not limited to the area its permission names yet, so `fs:collection` and `fs:pick`

@@ -2,7 +2,6 @@ import undici, { type Dispatcher, FormData } from 'undici';
 import { getDurationFromNow, getSteadyTimestamp } from 'main/util/time-util';
 import { pipeline } from 'node:stream/promises';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import { Readable } from 'stream';
 import {
   getAuthorizationHeader,
@@ -18,14 +17,25 @@ import { calculateResponseSize } from 'main/util/size-calculation';
 import { app } from 'electron';
 import process from 'node:process';
 import { BodyStore } from 'main/network/service/body-store';
-import { ScriptingService } from 'main/scripting/scripting-service';
+import type { FileSnapshot } from 'main/util/fs-util';
+import { bodyFileOf } from 'main/network/service/body-file';
+import {
+  ScriptCollectionChangedError,
+  ScriptingService,
+  type ScriptRun,
+} from 'main/scripting/scripting-service';
+import {
+  postResponseSources,
+  preRequestSources,
+  type SentRequestWithResponse,
+} from 'main/network/service/script-sources';
+import { groupHeaders, type GroupedHeaders } from 'main/network/service/http-headers';
 import { ScriptType } from 'shim/scripting';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { mapRequestError } from 'main/network/service/request-error';
-import type { RequestRecorder, ScriptLogger } from 'main/network/service/request-recorder';
+import type { RequestRecorder } from 'main/network/service/request-recorder';
 import { copyRequestBody } from 'main/network/service/request-body-copy';
 import {
-  CollectionChangedError,
   CollectionStateService,
   type PreparedRequest,
 } from 'main/collection-state/collection-state-service';
@@ -38,7 +48,6 @@ import {
   DEFAULT_FILE_MIME_TYPE,
   resolveAuthorization,
   resolveHeaders,
-  type SentHeader,
 } from 'shim/collection-model';
 import { DispatcherCache } from 'main/network/service/dispatcher-cache';
 import { SettingsService } from 'main/persistence/service/settings-service';
@@ -54,8 +63,6 @@ interface OutgoingBody {
   body?: Readable | FormData;
   size?: number;
 }
-
-declare type HttpHeaders = Record<string, string[]>;
 
 /**
  * Singleton service for making HTTP requests
@@ -81,10 +88,10 @@ export class HttpService {
     if (abortKey != null) this.abortControllers.set(abortKey, abortController);
 
     let response: TrufosResponse | null;
-    let textBody: PreparedRequest['textBody'];
+    let bodyFile: PreparedRequest['bodyFile'];
     try {
       const prepared = await collectionState.prepareRequest(requestId);
-      textBody = prepared.textBody;
+      bodyFile = prepared.bodyFile;
       if (abortController.signal.aborted) {
         logger.debug('Request was aborted while it was prepared:', requestId);
         return null;
@@ -110,8 +117,8 @@ export class HttpService {
       if (abortKey != null && this.abortControllers.get(abortKey) === abortController) {
         this.abortControllers.delete(abortKey);
       }
-      // the body is not streamed if sending failed before, and closing a streamed body is a no-op
-      textBody?.destroy();
+      // the request is finished, so nothing streams the body anymore
+      await bodyFile?.close();
     }
 
     // the response panel and the collection runner show the latest response of a request
@@ -141,7 +148,7 @@ export class HttpService {
   /**
    * Fetch a resource asynchronously. The response body is written to a temporary file. Any failure
    * is mapped to a user-friendly {@link DisplayableError}.
-   * @param prepared the request to send. Its text body is not closed. It is sent with the model the
+   * @param prepared the request to send. Its body file is not closed. It is sent with the model the
    * pre-request script leaves behind, or with the prepared one if there is no such script.
    * @returns response object
    */
@@ -159,7 +166,7 @@ export class HttpService {
   }
 
   private async doFetchAsync(
-    { request, textBody, scripts, model: preparedModel }: PreparedRequest,
+    { request, bodyFile, scripts, model: preparedModel }: PreparedRequest,
     recorder: RequestRecorder,
     signal?: AbortSignal
   ) {
@@ -167,13 +174,14 @@ export class HttpService {
     // recorded in the request history instead.
     logger.info(`Sending ${request.method} request ${request.id}`);
 
-    // everything is resolved after the script, so the variables it sets are used
-    const model = await this.runScript(
-      scripts,
-      ScriptType.PRE_REQUEST,
-      recorder.scriptLog,
-      preparedModel
-    );
+    // Everything is resolved after the script, so the variables it sets are used. If the script
+    // cannot run or its variables are discarded, the request is not sent.
+    const model = await this.runScript(scripts, {
+      type: ScriptType.PRE_REQUEST,
+      log: recorder.scriptLog,
+      model: preparedModel,
+      http: preRequestSources(request, preparedModel, bodyFile),
+    });
 
     // resolve variables (except in body, which is resolved stream-based during send)
     const url = await this.resolveVariablesInUrl(model, buildUrl(request.url));
@@ -201,8 +209,8 @@ export class HttpService {
       }
     }
 
-    const { body, size } = await this.readBody(model, request, textBody);
-    let sentHeaders: HttpHeaders;
+    const { body, size } = await this.readBody(model, request, bodyFile);
+    let sentHeaders: GroupedHeaders;
     try {
       sentHeaders = await this.buildSentHeaders(model, request, {
         authorization,
@@ -210,7 +218,7 @@ export class HttpService {
         hasBody: body != null,
       });
     } catch (error) {
-      // the body is not sent, so its file is closed right away
+      // the body is not sent, so its stream is destroyed right away
       if (body instanceof Readable) body.destroy();
       throw error;
     }
@@ -243,17 +251,21 @@ export class HttpService {
       logger.debug('Successfully written response body');
     }
 
-    // runs once the response body is stored, so the script can read it. The response is received
-    // already, so it is kept even if the script cannot run anymore
-    await this.runScript(scripts, ScriptType.POST_RESPONSE, recorder.scriptLog, model).catch(
-      (error: unknown) => {
-        if (!(error instanceof CollectionChangedError)) throw error;
-        const message =
-          'The post-response script was not run, as another collection was opened while the request was sent';
-        logger.warn(message);
-        recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
-      }
-    );
+    // The response is received, so what was not sent of the request body will never be sent. The
+    // copy is complete from now on, whether or not a script reads it.
+    bodyCopy?.cancel();
+
+    // runs once the response body is stored, so the script can read it. The body has no other
+    // owner yet, so it cannot be deleted while the script reads it.
+    await this.runPostResponseScript(scripts, recorder, model, {
+      request,
+      url,
+      sentHeaders,
+      bodyCopy,
+      responseData,
+      duration,
+      responseBody,
+    });
 
     // return a new Response instance
     const response: TrufosResponse = {
@@ -316,9 +328,9 @@ export class HttpService {
     model: CollectionModel,
     request: TrufosRequest,
     values: Omit<AutomaticHeaderValues, 'userAgent'>
-  ): Promise<HttpHeaders> {
+  ): Promise<GroupedHeaders> {
     const headers = resolveHeaders(model, request, { ...values, userAgent: this.getUserAgent() });
-    return this.toUndiciHeaders(await resolveVariablesInHeaders(model, headers));
+    return groupHeaders(await resolveVariablesInHeaders(model, headers));
   }
 
   /** @throws DisplayableError if the URL references a variable that is not defined */
@@ -354,18 +366,19 @@ export class HttpService {
   private async readBody(
     model: CollectionModel,
     request: TrufosRequest,
-    textBody?: Readable
+    bodyFile?: FileSnapshot
   ): Promise<OutgoingBody> {
     const { body } = request;
     switch (body.type) {
       case RequestBodyType.NONE:
         return {};
       case RequestBodyType.TEXT:
-        if (textBody == null) return {};
-        return { body: resolveVariablesInStream(model, textBody) };
-      case RequestBodyType.FILE:
-        if (body.filePath == null) return {};
-        return await this.readFileBody(body.filePath);
+        if (bodyFile == null) return {};
+        return { body: resolveVariablesInStream(model, bodyFile.stream()) };
+      case RequestBodyType.FILE: {
+        const file = bodyFileOf(request, bodyFile);
+        return file == null ? {} : { body: file.stream(), size: file.size };
+      }
       case RequestBodyType.FORM_DATA: {
         // undici sets the multipart content type including its boundary
         const form = new FormData();
@@ -398,46 +411,47 @@ export class HttpService {
     }
   }
 
-  private async readFileBody(filePath: string): Promise<{ body: Readable; size: number }> {
-    const handle = await fsp.open(filePath);
-    try {
-      const { size } = await handle.stat();
-      return { body: handle.createReadStream(), size };
-    } catch (error) {
-      await handle.close();
-      throw error;
-    }
-  }
-
-  /** Groups the headers by their lower-case key. Headers without value are set by undici. */
-  private toUndiciHeaders(sentHeaders: SentHeader[]): HttpHeaders {
-    const headers: HttpHeaders = {};
-    for (const { key, value } of sentHeaders) {
-      if (value == null) continue;
-      const lowerCaseKey = key.toLowerCase();
-      if (!Reflect.has(headers, lowerCaseKey)) headers[lowerCaseKey] = [];
-      headers[lowerCaseKey].push(value);
-    }
-    return headers;
-  }
-
   /** Returns the User-Agent header that requests send unless they disable or override it. */
   private getUserAgent(): string {
     return `Trufos/${app.getVersion()} (${process.platform} ${process.getSystemVersion()}; ${process.arch})`;
   }
 
   /**
-   * Executes a script of a prepared request, if it has one.
+   * Executes the post-response script of a request, if it has one. The response is received
+   * already, so it is kept even if the script cannot run because another collection was opened.
+   * @param sent the request as it was sent and its response
+   */
+  private async runPostResponseScript(
+    scripts: PreparedRequest['scripts'],
+    recorder: RequestRecorder,
+    model: CollectionModel,
+    sent: SentRequestWithResponse
+  ): Promise<void> {
+    try {
+      await this.runScript(scripts, {
+        type: ScriptType.POST_RESPONSE,
+        log: recorder.scriptLog,
+        model,
+        http: postResponseSources(sent),
+      });
+    } catch (error) {
+      if (!(error instanceof ScriptCollectionChangedError)) throw error;
+      const message = `${error.message} The response is kept.`;
+      logger.warn(message);
+      recorder.scriptLog({ script: ScriptType.POST_RESPONSE, level: 'warn', args: [message] });
+    }
+  }
+
+  /**
+   * Executes the script of the given type of a prepared request, if it has one.
    * @returns the model after the script, see {@link ScriptingService.executeScript}
    */
   private async runScript(
     scripts: PreparedRequest['scripts'],
-    type: ScriptType,
-    log: ScriptLogger,
-    model: CollectionModel
+    run: Omit<ScriptRun, 'code'>
   ): Promise<CollectionModel> {
-    const script = scripts[type];
-    if (script == null) return model;
-    return await scriptingService.executeScript(script, type, log, model);
+    const code = scripts[run.type];
+    if (code == null) return run.model;
+    return await scriptingService.executeScript({ ...run, code });
   }
 }

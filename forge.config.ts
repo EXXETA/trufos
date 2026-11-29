@@ -6,12 +6,12 @@ import { MakerDeb } from '@electron-forge/maker-deb';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
-import { createProgram, forEachChild, isInterfaceDeclaration, TypeFormatFlags } from 'typescript';
 import { resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { name as packageName } from './package.json';
 import { computeSourceFingerprint, writeSourceFingerprint } from './tools/source-fingerprint';
 import { MakerFlatpak } from './tools/maker-flatpak';
+import { generateScriptingApiDeclarations } from './tools/scripting-api-declarations';
 
 let osxNotarize: ForgePackagerOptions['osxNotarize'];
 let osxSign: ForgePackagerOptions['osxSign'];
@@ -44,31 +44,7 @@ let sourceFingerprint: string | undefined;
 const config: ForgeConfig = {
   hooks: {
     generateAssets: async () => {
-      const shimPath = resolve('src/shim/scripting.ts');
-      const program = createProgram([shimPath], { strict: true });
-      const checker = program.getTypeChecker();
-      const sourceFile = program.getSourceFile(shimPath);
-      if (!sourceFile) throw new Error('scripting.ts not found');
-
-      const declarations: string[] = [];
-      forEachChild(sourceFile, (node) => {
-        if (isInterfaceDeclaration(node) && node.name.text === 'GlobalScriptingApi') {
-          const type = checker.getTypeAtLocation(node);
-          for (const symbol of checker.getPropertiesOfType(type)) {
-            const propType = checker.getTypeOfSymbolAtLocation(symbol, node);
-            const propTypeStr = checker.typeToString(
-              propType,
-              undefined,
-              TypeFormatFlags.NoTruncation
-            );
-            declarations.push(`declare const ${symbol.name}: ${propTypeStr};`);
-          }
-        }
-      });
-
-      if (declarations.length === 0)
-        throw new Error('Could not resolve types in GlobalScriptingApi');
-      const out = `// Auto-generated from src/shim/scripting.ts – do not edit manually\n${declarations.join('\n')}\n`;
+      const out = generateScriptingApiDeclarations(resolve('src/shim/scripting.ts'));
       await writeFile(resolve('src/renderer/assets/trufos-scripting-api.d.ts'), out);
       console.log('[generateAssets] Generated trufos-scripting-api.d.ts');
 

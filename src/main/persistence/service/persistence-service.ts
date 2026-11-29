@@ -1,4 +1,12 @@
-import { exists, isEmpty, isSameOrInside, openFile, readFileLimited } from 'main/util/fs-util';
+import {
+  exists,
+  type FileSnapshot,
+  isEmpty,
+  isSameOrInside,
+  openFile,
+  openFileSnapshot,
+  readFileLimited,
+} from 'main/util/fs-util';
 import { isErrnoException } from 'shim/error/errno';
 import { assign } from 'main/util/object-util';
 import { randomUUID } from 'node:crypto';
@@ -84,9 +92,13 @@ export function isContentFile(filePath: string): boolean {
 
 /** The files of a request that are needed to send it, see {@link PersistenceService.openRequestFiles}. */
 export interface RequestFiles {
-  /** The opened text body, if the request has a text body that was ever written. */
-  textBody?: Readable;
-  /** The scripts of the request, by type. */
+  /**
+   * The file the body is sent from, as it was opened: the text body, or the file of a file body.
+   * Undefined if the request has no such body, or its file does not exist. It can be streamed more
+   * than once, e.g. to send it and for a script to read it.
+   */
+  bodyFile?: FileSnapshot;
+  /** The scripts of the request, by type, without the blank ones, which are not run. */
   scripts: Partial<Record<ScriptType, string>>;
 }
 
@@ -231,18 +243,21 @@ export class PersistenceService {
   }
 
   /**
-   * Reads the scripts of a request and opens its text body, from its draft directory if it has a
-   * draft. The caller has to close the text body.
+   * Reads the scripts of a request and opens the file of its body, from its draft directory if it
+   * has a draft. The caller has to close the file.
    * @param request the request to open the files of
    */
   public async openRequestFiles(request: TrufosRequest): Promise<RequestFiles> {
     const scripts: RequestFiles['scripts'] = {};
     for (const type of Object.values(ScriptType)) {
       const stream = await this.loadScript(request, type);
-      if (stream != null) scripts[type] = await text(stream);
+      if (stream == null) continue;
+      // e.g. a script that was cleared in the editor, which is saved as an empty file
+      const script = await text(stream);
+      if (script.trim() !== '') scripts[type] = script;
     }
     // opened last, so nothing has to be closed if reading a script fails
-    return { scripts, textBody: await this.loadTextBodyOfRequest(request) };
+    return { scripts, bodyFile: await this.openBodyFile(request) };
   }
 
   /**
@@ -430,6 +445,25 @@ export class PersistenceService {
     const dirPath = this.getDirPath(id);
     if (!(await exists(path.join(dirPath, getInfoFileName('request'))))) return;
     return await this.loadRequest(parentId, dirPath, false);
+  }
+
+  /**
+   * Opens the file the body of a request is sent from, as it is now: its text body, from its draft
+   * directory if it has a draft, or the file of a file body.
+   * @param request the request
+   * @returns the file, or undefined if the request has no text or file body, or the file does not
+   * exist. The caller has to close it.
+   */
+  public async openBodyFile(request: TrufosRequest): Promise<FileSnapshot | undefined> {
+    const { body } = request;
+    switch (body.type) {
+      case RequestBodyType.TEXT:
+        return await openFileSnapshot(this.getTextBodyPath(request));
+      case RequestBodyType.FILE:
+        return body.filePath == null ? undefined : await openFileSnapshot(body.filePath);
+      default:
+        return undefined;
+    }
   }
 
   /**

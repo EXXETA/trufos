@@ -192,7 +192,7 @@ export function registerEditTools(server: McpServer): void {
     {
       description:
         'Replaces the pre-request or post-response script of a request. Scripts run when the ' +
-        `request is sent. An empty script removes it. ${DRAFT_NOTE}`,
+        `request is sent. An empty script is not run. ${DRAFT_NOTE}`,
       inputSchema: z.object({
         requestId: RequestIdInput,
         scriptType: z.enum(ScriptType),

@@ -24,11 +24,15 @@ const BUNDLE_INPUTS = [
   'forge.env.d.ts',
   'tsconfig.base.json',
   'tools/vite-plugin-monaco.mts',
+  // generates the type declarations of the script editor
+  'tools/scripting-api-declarations.ts',
+  // bundles the QuickJS engine scripts run in
+  'tools/vite-plugin-quickjs.mts',
 ];
 
 /** Inputs that never end up in a bundle, so changing them must not mark the bundles outdated. */
 const NOT_BUNDLED =
-  /(\.test\.tsx?$|(^|\/)__mocks__\/|(^|\/)__fixtures__\/|(^|\/)test-setup\.ts$|(^|\/)vitest\.config\.mts$)/;
+  /(\.test\.tsx?$|\.test-helpers\.tsx?$|(^|\/)__mocks__\/|(^|\/)__fixtures__\/|(^|\/)test-setup\.ts$|(^|\/)vitest\.config\.mts$)/;
 
 /**
  * Kept outside of `.vite/`: Forge packages that directory into the app. `node_modules/.cache` is

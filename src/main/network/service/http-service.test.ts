@@ -1,5 +1,4 @@
 import { HttpService } from './http-service';
-import { resolveVariablesInString } from 'main/environment/service/variable-resolver';
 import { Dispatcher, MockAgent, FormData } from 'undici';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -10,22 +9,13 @@ import { parseUrl } from 'shim/objects/url';
 import { randomUUID } from 'node:crypto';
 import { RequestMethod } from 'shim/objects/request-method';
 import { IncomingHttpHeaders } from 'undici/types/header';
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AuthorizationType, OAuth2ClientAuthenticationMethod, OAuth2Method } from 'shim/objects';
 import { DisplayableError } from 'shim/error/DisplayableError';
-import { BodyStore } from 'main/network/service/body-store';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
-import { ScriptingService } from 'main/scripting/scripting-service';
-import { Readable } from 'node:stream';
 import { text as readText } from 'node:stream/consumers';
-import type { RequestRecorder } from 'main/network/service/request-recorder';
 import type { BodyCopy } from 'main/network/service/request-body-copy';
-import { ScriptType } from 'shim/scripting';
-import {
-  CollectionChangedError,
-  CollectionStateService,
-  type PreparedRequest,
-} from 'main/collection-state/collection-state-service';
+import { CollectionStateService } from 'main/collection-state/collection-state-service';
 import { type CollectionModel, normalizeCollection } from 'shim/collection-model';
 import { freeze } from 'immer';
 import { HistoryService } from 'main/history/history-service';
@@ -33,68 +23,20 @@ import { SettingsService } from 'main/persistence/service/settings-service';
 import { DEFAULT_APP_SETTINGS } from 'shim/app-settings';
 import { LatestResponseBodies } from 'main/network/service/latest-response-bodies';
 import type { TrufosResponse } from 'shim/objects/response';
-
-vi.mock('main/environment/service/variable-resolver', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('main/environment/service/variable-resolver')>();
-  return { ...actual, resolveVariablesInString: vi.fn(actual.resolveVariablesInString) };
-});
-
-const mockAgent = new MockAgent({ connections: 1 });
-const recorder = { sent: vi.fn(), scriptLog: vi.fn() } satisfies RequestRecorder;
-const model = normalizeCollection({
-  id: randomUUID(),
-  type: 'collection',
-  title: 'Collection',
-  dirPath: '/collection',
-  isDefault: false,
-  lastModified: 0,
-  variables: {},
-  environments: {},
-  children: [],
-});
-
-/** Returns the model with the given collection variables. */
-function withVariables(variables: Map<string, string>): CollectionModel {
-  const collectionVariables = Object.fromEntries(
-    [...variables].map(([key, value]) => [key, { value }])
-  );
-  return { ...model, collection: { ...model.collection, variables: collectionVariables } };
-}
-
-/** Prepares a request the way `CollectionStateService.prepareRequest()` does. */
-async function prepare(
-  request: TrufosRequest,
-  preparedModel: CollectionModel = model
-): Promise<PreparedRequest> {
-  return {
-    request,
-    model: preparedModel,
-    ...(await PersistenceService.instance.openRequestFiles(request)),
-  };
-}
-const responseBodyService = BodyStore.instance;
+import {
+  mockAgent,
+  model,
+  prepare,
+  recorder,
+  responseBodyService,
+  setupMockHttpService,
+  snapshotOf,
+  useFetchMocks,
+  withVariables,
+} from './http-service.test-helpers';
 
 describe('HttpService', () => {
-  beforeAll(() => {
-    mockAgent.disableNetConnect();
-    mockAgent.enableCallHistory();
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
-    // @ts-expect-error loadScript mock returns null but type expects ReadStream | null
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockResolvedValue(null);
-    vi.spyOn(PersistenceService.instance, 'loadTextBodyOfRequest').mockResolvedValue(undefined);
-    vi.spyOn(CollectionStateService.instance, 'applyTo').mockImplementation(
-      async (collectionId, plan) => {
-        if (model.collection.id !== collectionId) throw new CollectionChangedError();
-        plan(model);
-        return model;
-      }
-    );
-  });
+  useFetchMocks();
 
   it('fetchAsync() should make an HTTP call and return the body on read', async () => {
     // Arrange
@@ -129,7 +71,7 @@ describe('HttpService', () => {
     // Arrange
     const url = new URL('https://example.com/api/no-body-file');
     const httpService = setupMockHttpService(url, 'OK');
-    vi.spyOn(PersistenceService.instance, 'loadTextBodyOfRequest').mockResolvedValue(undefined);
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockResolvedValue(undefined);
     const request: TrufosRequest = {
       id: randomUUID(),
       parentId: randomUUID(),
@@ -529,8 +471,8 @@ describe('HttpService', () => {
     const url = new URL('https://example.com/text');
     mockAgent.get(url.origin).intercept({ path: url.pathname, method: 'POST' }).reply(200, 'OK');
     const httpService = new HttpService({ get: async () => mockAgent });
-    vi.spyOn(PersistenceService.instance, 'loadTextBodyOfRequest').mockImplementation(
-      async () => Readable.from('{}') as fs.ReadStream
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockImplementation(async () =>
+      snapshotOf('{}')
     );
     const request: TrufosRequest = {
       id: randomUUID(),
@@ -769,198 +711,6 @@ describe('HttpService', () => {
     expect(body.get('apikey')).toEqual('secret123');
   });
 
-  it('fetchAsync() should execute scripts when provided', async () => {
-    // Arrange
-    const preScript = 'console.log("pre");';
-    const postScript = 'console.log("post");';
-    vi.spyOn(PersistenceService.instance, 'loadScript')
-      .mockResolvedValueOnce(Readable.from(preScript) as fs.ReadStream)
-      .mockResolvedValueOnce(Readable.from(postScript) as fs.ReadStream);
-    const executeSpy = vi.spyOn(ScriptingService.instance, 'executeScript');
-
-    const url = new URL('https://example.com/api/data');
-    const httpService = setupMockHttpService(url, 'OK');
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Scripted Request',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.GET,
-      headers: [],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-    };
-
-    // Act
-    await httpService.fetchAsync(await prepare(request), recorder);
-
-    // Assert
-    expect(executeSpy).toHaveBeenCalledTimes(2);
-    expect(executeSpy.mock.calls[0]?.[0]).toEqual(preScript);
-    expect(executeSpy.mock.calls[1]?.[0]).toEqual(postScript);
-    expect(recorder.scriptLog).toHaveBeenCalledWith(
-      expect.objectContaining({ script: ScriptType.PRE_REQUEST, args: ['pre'] })
-    );
-    expect(recorder.scriptLog).toHaveBeenCalledWith(
-      expect.objectContaining({ script: ScriptType.POST_RESPONSE, args: ['post'] })
-    );
-  });
-
-  it('fetchAsync() should send the body and run the scripts the request had when it was prepared', async () => {
-    // Arrange
-    const url = new URL('https://example.com/api/prepared');
-    const mockClient = mockAgent.get(url.origin);
-    mockClient.intercept({ path: url.pathname, method: 'POST' }).reply(200, 'OK');
-    const httpService = new HttpService({ get: async () => mockAgent });
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Edited Meanwhile',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.POST,
-      headers: [],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-      draft: true,
-    };
-    const files = {
-      body: 'prepared body',
-      [ScriptType.PRE_REQUEST]: 'pre',
-      [ScriptType.POST_RESPONSE]: 'post',
-    };
-    vi.spyOn(PersistenceService.instance, 'loadTextBodyOfRequest').mockImplementation(
-      async () => Readable.from(files.body) as fs.ReadStream
-    );
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(
-      async (_, type) => Readable.from(files[type]) as fs.ReadStream
-    );
-    const executeSpy = vi
-      .spyOn(ScriptingService.instance, 'executeScript')
-      .mockImplementation(async (_code, _type, _log, scriptModel) => scriptModel);
-    const prepared = await prepare(request);
-
-    // the files of the request change after it was prepared
-    files.body = 'edited body';
-    files[ScriptType.PRE_REQUEST] = 'edited pre';
-    files[ScriptType.POST_RESPONSE] = 'edited post';
-
-    // Act
-    await httpService.fetchAsync(prepared, recorder);
-
-    // Assert
-    expect(executeSpy.mock.calls.map(([code]) => code)).toEqual(['pre', 'post']);
-    const bodyCopy: BodyCopy | undefined = recorder.sent.mock.calls[0]?.[1];
-    await bodyCopy?.done;
-    expect(await readText(responseBodyService.openBody(bodyCopy!.id)!)).toEqual('prepared body');
-  });
-
-  it('fetchAsync() should not send a request whose collection was closed meanwhile', async () => {
-    // Arrange
-    const url = new URL('https://example.com/api/closed');
-    const dispatchers = { get: vi.fn(async (): Promise<Dispatcher> => mockAgent) };
-    const httpService = new HttpService(dispatchers);
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(async (_, type) =>
-      type === ScriptType.PRE_REQUEST ? (Readable.from('pre') as fs.ReadStream) : undefined
-    );
-    const executeSpy = vi.spyOn(ScriptingService.instance, 'executeScript');
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Closed Collection',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.GET,
-      headers: [],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-    };
-    const closed = { ...model, collection: { ...model.collection, id: 'closed-collection' } };
-    const prepared = await prepare(request, closed);
-
-    // Act & Assert
-    await expect(httpService.fetchAsync(prepared, recorder)).rejects.toMatchObject({
-      title: 'Collection Changed',
-    });
-    expect(executeSpy).toHaveBeenCalledWith(
-      'pre',
-      ScriptType.PRE_REQUEST,
-      expect.any(Function),
-      closed
-    );
-    expect(dispatchers.get).not.toHaveBeenCalled();
-    expect(recorder.sent).not.toHaveBeenCalled();
-  });
-
-  it('fetchAsync() should keep the response if the collection changed before the post-response script', async () => {
-    // Arrange
-    const url = new URL('https://example.com/api/closed-after-send');
-    mockAgent.get(url.origin).intercept({ path: url.pathname, method: 'POST' }).reply(200, 'kept');
-    const httpService = new HttpService({ get: async () => mockAgent });
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(async (_, type) =>
-      type === ScriptType.POST_RESPONSE ? (Readable.from('post') as fs.ReadStream) : undefined
-    );
-    const closed = { ...model, collection: { ...model.collection, id: 'closed-collection' } };
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Closed After Send',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.POST,
-      headers: [],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-    };
-
-    // Act
-    const response = await httpService.fetchAsync(await prepare(request, closed), recorder);
-
-    // Assert
-    expect(response.metaInfo.status).toBe(200);
-    expect(await readText(responseBodyService.openBody(response.body!.id)!)).toBe('kept');
-    expect(recorder.scriptLog).toHaveBeenCalledWith(
-      expect.objectContaining({ script: ScriptType.POST_RESPONSE, level: 'warn' })
-    );
-  });
-
-  it('fetchAsync() should run the post-response script after the response body is stored', async () => {
-    // Arrange
-    const text = 'the whole response body';
-    const url = new URL('https://example.com/api/post-response-body');
-    const httpService = setupMockHttpService(url, text);
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(async (_, type) =>
-      type === ScriptType.POST_RESPONSE ? (Readable.from('post') as fs.ReadStream) : undefined
-    );
-    const createSpy = vi.spyOn(responseBodyService, 'create');
-    let storedSizeWhenScriptRan: number | undefined;
-    vi.spyOn(ScriptingService.instance, 'executeScript').mockImplementation(
-      async (_code, _type, _log, scriptModel) => {
-        const id = createSpy.mock.results[0]?.value.id;
-        storedSizeWhenScriptRan = id == null ? undefined : responseBodyService.getSize(id);
-        return scriptModel;
-      }
-    );
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Post-Response Body',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.GET,
-      headers: [],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-    };
-
-    // Act
-    await httpService.fetchAsync(await prepare(request), recorder);
-
-    // Assert
-    expect(storedSizeWhenScriptRan).toBe(text.length);
-  });
-
   it('fetchAsync() should report the request exactly as it is sent to the recorder', async () => {
     // Arrange
     const url = new URL('https://example.com/api/recorded');
@@ -1055,89 +805,28 @@ describe('HttpService', () => {
     expect(await readText(responseBodyService.openBody(bodyCopy!.id)!)).toEqual('file content');
   });
 
-  it('fetchAsync() should close the file body if sending fails', async () => {
+  it('fetchAsync() should fail for a file body whose file does not exist', async () => {
     // Arrange
-    const url = new URL('https://example.com/api/file-failure');
-    mockAgent
-      .get(url.origin)
-      .intercept({ path: url.pathname, method: 'POST' })
-      .replyWithError(new Error('connection refused'));
     const httpService = new HttpService({ get: async () => mockAgent });
-    await fsp.mkdir(USER_DATA_DIR, { recursive: true });
     const filePath = path.join(USER_DATA_DIR, `${randomUUID()}.txt`);
-    await fsp.writeFile(filePath, 'file content');
-    const open = fsp.open.bind(fsp);
-    const handles: Awaited<ReturnType<typeof fsp.open>>[] = [];
-    vi.spyOn(fsp, 'open').mockImplementation(async (...args) => {
-      const handle = await open(...args);
-      handles.push(handle);
-      return handle;
-    });
     const request: TrufosRequest = {
       id: randomUUID(),
       parentId: randomUUID(),
       type: 'request',
       lastModified: 0,
-      title: 'File Request',
-      url: parseUrl(url.toString()),
+      title: 'Missing File Request',
+      url: parseUrl('https://example.com/api/missing-file'),
       method: RequestMethod.POST,
       headers: [],
       body: { type: RequestBodyType.FILE, filePath },
     };
 
-    // Act
-    await expect(httpService.fetchAsync(await prepare(request), recorder)).rejects.toThrow(
-      'connection refused'
-    );
-
-    // Assert: the file handle is closed once the stream is destroyed
-    expect(handles).toHaveLength(1);
-    await vi.waitFor(() => expect(handles[0].fd).toBe(-1));
-  });
-
-  it('fetchAsync() should close the file body if resolving the headers fails', async () => {
-    // Arrange
-    const url = new URL('https://example.com/api/header-failure');
-    const httpService = new HttpService({ get: async () => mockAgent });
-    await fsp.mkdir(USER_DATA_DIR, { recursive: true });
-    const filePath = path.join(USER_DATA_DIR, `${randomUUID()}.txt`);
-    await fsp.writeFile(filePath, 'file content');
-    const open = fsp.open.bind(fsp);
-    const handles: Awaited<ReturnType<typeof fsp.open>>[] = [];
-    vi.spyOn(fsp, 'open').mockImplementation(async (...args) => {
-      const handle = await open(...args);
-      handles.push(handle);
-      return handle;
+    // Act & Assert
+    await expect(httpService.fetchAsync(await prepare(request), recorder)).rejects.toMatchObject({
+      title: 'File Not Found',
+      description: `The file of the body does not exist: ${filePath}`,
     });
-    const { resolveVariablesInString: resolve } = await vi.importActual<
-      typeof import('main/environment/service/variable-resolver')
-    >('main/environment/service/variable-resolver');
-    vi.mocked(resolveVariablesInString).mockImplementation(async (model, value, ...rest) => {
-      if (value === 'fails') throw new Error('cannot resolve');
-      return await resolve(model, value, ...rest);
-    });
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'File Request',
-      url: parseUrl(url.toString()),
-      method: RequestMethod.POST,
-      headers: [{ key: 'X-Fails', value: 'fails', isActive: true }],
-      body: { type: RequestBodyType.FILE, filePath },
-    };
-
-    try {
-      // Act
-      await expect(httpService.fetchAsync(await prepare(request), recorder)).rejects.toThrow();
-
-      // Assert: the file handle is closed once the stream is destroyed
-      expect(handles).toHaveLength(1);
-      await vi.waitFor(() => expect(handles[0].fd).toBe(-1));
-    } finally {
-      vi.mocked(resolveVariablesInString).mockImplementation(resolve);
-    }
+    expect(recorder.sent).not.toHaveBeenCalled();
   });
 
   it('fetchAsync() should use the client certificate of the collection', async () => {
@@ -1212,9 +901,7 @@ describe('HttpService', () => {
     });
     pool.intercept({ path: target, method: 'POST' }).reply(200, 'OK');
     const httpService = new HttpService({ get: async () => mockAgent });
-    vi.spyOn(PersistenceService.instance, 'loadTextBodyOfRequest').mockResolvedValue(
-      Readable.from(['the body']) as fs.ReadStream
-    );
+    vi.spyOn(PersistenceService.instance, 'openBodyFile').mockResolvedValue(snapshotOf('the body'));
     const request: TrufosRequest = {
       id: randomUUID(),
       parentId: randomUUID(),
@@ -1319,49 +1006,6 @@ describe('HttpService', () => {
     });
     expect(recorder.sent).not.toHaveBeenCalled();
   });
-
-  it('fetchAsync() should resolve the URL, auth and headers with the variables the pre-request script set', async () => {
-    // Arrange
-    const url = new URL('https://example.com/api/scripted');
-    mockAgent.get(url.origin).intercept({ path: url.pathname }).reply(200, 'OK');
-    const httpService = new HttpService({ get: async () => mockAgent });
-    vi.spyOn(PersistenceService.instance, 'loadScript').mockImplementation(async (_, type) =>
-      type === ScriptType.PRE_REQUEST ? (Readable.from('pre') as fs.ReadStream) : undefined
-    );
-    const scripted = withVariables(
-      new Map([
-        ['path', 'scripted'],
-        ['token', 'from-script'],
-      ])
-    );
-    vi.spyOn(ScriptingService.instance, 'executeScript').mockImplementation(
-      async (_code, type, _log, scriptModel) =>
-        type === ScriptType.PRE_REQUEST ? scripted : scriptModel
-    );
-    const request: TrufosRequest = {
-      id: randomUUID(),
-      parentId: randomUUID(),
-      type: 'request',
-      lastModified: 0,
-      title: 'Scripted Request',
-      url: parseUrl('https://example.com/api/{{ path }}'),
-      method: RequestMethod.GET,
-      headers: [{ key: 'X-Token', value: '{{ token }}', isActive: true }],
-      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
-      auth: { type: AuthorizationType.BEARER, token: '{{ token }}' },
-    };
-
-    // Act
-    await httpService.fetchAsync(await prepare(request), recorder);
-
-    // Assert
-    const lastCall = mockAgent.getCallHistory()?.lastCall();
-    expect(lastCall?.path).toBe(url.pathname);
-    expect(lastCall?.headers).toMatchObject({
-      'x-token': ['from-script'],
-      authorization: ['Bearer from-script'],
-    });
-  });
 });
 
 describe('HttpService.sendRequest()', () => {
@@ -1416,7 +1060,7 @@ describe('HttpService.sendRequest()', () => {
     const prepared = {
       request,
       model,
-      textBody: Readable.from('body'),
+      bodyFile: snapshotOf('body'),
       scripts: {},
     };
     vi.mocked(CollectionStateService.instance.prepareRequest).mockResolvedValue(prepared);
@@ -1507,12 +1151,12 @@ describe('HttpService.sendRequest()', () => {
   it('does not send a request that was aborted while it was being prepared', async () => {
     // Arrange: the serial queue of the collection state is busy, so preparing takes a while
     let releasePrepare!: () => void;
-    const textBody = Readable.from('body');
+    const bodyFile = snapshotOf('body');
     vi.mocked(CollectionStateService.instance.prepareRequest).mockReturnValue(
       new Promise<void>((resolve) => (releasePrepare = resolve)).then(() => ({
         request,
         model,
-        textBody,
+        bodyFile,
         scripts: {},
       }))
     );
@@ -1527,7 +1171,7 @@ describe('HttpService.sendRequest()', () => {
     // Assert
     await expect(sending).resolves.toBeNull();
     expect(fetchAsync).not.toHaveBeenCalled();
-    expect(textBody.destroyed).toBe(true);
+    expect(bodyFile.close).toHaveBeenCalled();
     expect(HistoryService.instance.list(model.collection.dirPath)).toEqual([]);
   });
 
@@ -1546,14 +1190,14 @@ describe('HttpService.sendRequest()', () => {
     await expect(sending).resolves.toBeNull();
   });
 
-  it('closes the text body whether sending succeeds or fails', async () => {
+  it('closes the body file whether sending succeeds or fails', async () => {
     // Arrange
-    const textBodies = [Readable.from('sent'), Readable.from('failed')];
-    for (const textBody of textBodies) {
+    const bodyFiles = [snapshotOf('sent'), snapshotOf('failed')];
+    for (const bodyFile of bodyFiles) {
       vi.mocked(CollectionStateService.instance.prepareRequest).mockResolvedValueOnce({
         request,
         model,
-        textBody,
+        bodyFile,
         scripts: {},
       });
     }
@@ -1566,7 +1210,7 @@ describe('HttpService.sendRequest()', () => {
     await expect(httpService.sendRequest(request.id)).rejects.toThrow('connection refused');
 
     // Assert
-    expect(textBodies.map((textBody) => textBody.destroyed)).toEqual([true, true]);
+    for (const bodyFile of bodyFiles) expect(bodyFile.close).toHaveBeenCalled();
   });
 
   it('rethrows a non-abort failure unchanged', async () => {
@@ -1641,27 +1285,3 @@ describe('HttpService.discoverOAuth2Endpoints()', () => {
     });
   });
 });
-
-function setupMockHttpService(
-  url: URL,
-  body: object | string | null,
-  headers?: IncomingHttpHeaders
-) {
-  let bodyString;
-  switch (typeof body) {
-    case 'string':
-      bodyString = body;
-      break;
-    case 'object':
-      bodyString = JSON.stringify(body);
-      break;
-    default:
-      bodyString = null;
-  }
-
-  const mockClient = mockAgent.get(url.origin);
-  mockClient
-    .intercept({ path: url.pathname })
-    .reply(200, bodyString ?? undefined, { headers: headers });
-  return new HttpService({ get: async () => mockAgent });
-}

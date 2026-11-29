@@ -1274,7 +1274,7 @@ describe('CollectionStateService', () => {
     it('prepareRequest() opens the files of the request, or fails if there is none', async () => {
       // Act
       const prepared = await service.prepareRequest('r1');
-      prepared.textBody?.destroy();
+      await prepared.bodyFile?.close();
 
       // Assert
       expect(prepared).toMatchObject({
