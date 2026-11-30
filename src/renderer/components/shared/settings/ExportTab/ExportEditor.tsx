@@ -37,6 +37,8 @@ async function pickTarget(
   if (target === 'directory') {
     const { canceled, filePaths } = await eventService.showOpenDialog({
       title: `Select the directory to export the ${name} collection to`,
+      // start in the Downloads folder, like the save dialog of file exporters
+      defaultPath: '.',
       properties: ['openDirectory', 'createDirectory'],
     });
     return canceled ? undefined : filePaths[0];

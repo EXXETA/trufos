@@ -263,12 +263,14 @@ export interface IEventService {
   reloadCollectionIfChanged(): Promise<void>;
 
   /**
-   * Open a folder dialog and return the selected directory path.
+   * Open a folder dialog and return the selected directory path. A relative `defaultPath` is
+   * resolved against the Downloads folder, so `'.'` starts in the Downloads folder itself.
    */
   showOpenDialog(options: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue>;
 
   /**
-   * Open a save dialog and return the selected file path.
+   * Open a save dialog and return the selected file path. A relative `defaultPath`, e.g. a file
+   * name, is resolved against the Downloads folder.
    */
   showSaveDialog(options: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue>;
 

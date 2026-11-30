@@ -24,6 +24,10 @@ vi.mock('electron', () => ({
   shell: {
     openPath: vi.fn(),
   },
+  dialog: {
+    showOpenDialog: vi.fn(),
+    showSaveDialog: vi.fn(),
+  },
 }));
 
 vi.mock('./stream-events', () => ({}));
@@ -352,6 +356,53 @@ describe('MainEventService', () => {
       const eventService = new MainEventService();
 
       await expect(eventService.openLogDirectory()).rejects.toThrow('Failed to open path');
+    });
+  });
+
+  describe('file dialogs', () => {
+    it('should resolve a suggested file name against the Downloads folder', async () => {
+      const { app, dialog } = await import('electron');
+      vi.mocked(app.getPath).mockReturnValueOnce('/home/user/Downloads');
+      const eventService = new MainEventService();
+
+      await eventService.showSaveDialog({ defaultPath: 'my-api.zip' });
+
+      expect(app.getPath).toHaveBeenCalledWith('downloads');
+      expect(dialog.showSaveDialog).toHaveBeenCalledWith(null, {
+        defaultPath: path.join('/home/user/Downloads', 'my-api.zip'),
+      });
+    });
+
+    it('should start in the Downloads folder itself for the default path "."', async () => {
+      const { app, dialog } = await import('electron');
+      vi.mocked(app.getPath).mockReturnValueOnce('/home/user/Downloads');
+      const eventService = new MainEventService();
+
+      await eventService.showOpenDialog({ defaultPath: '.', properties: ['openDirectory'] });
+
+      expect(dialog.showOpenDialog).toHaveBeenCalledWith(null, {
+        defaultPath: path.resolve('/home/user/Downloads'),
+        properties: ['openDirectory'],
+      });
+    });
+
+    it('should leave the folder to the operating system without a default path', async () => {
+      const { dialog } = await import('electron');
+      const eventService = new MainEventService();
+
+      await eventService.showOpenDialog({ properties: ['openFile'] });
+
+      expect(dialog.showOpenDialog).toHaveBeenCalledWith(null, { properties: ['openFile'] });
+    });
+
+    it('should keep an absolute default path', async () => {
+      const { dialog } = await import('electron');
+      const eventService = new MainEventService();
+      const defaultPath = path.resolve('/projects/out.zip');
+
+      await eventService.showSaveDialog({ defaultPath });
+
+      expect(dialog.showSaveDialog).toHaveBeenCalledWith(null, { defaultPath });
     });
   });
 });

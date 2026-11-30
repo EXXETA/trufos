@@ -157,7 +157,10 @@ describe('ExportEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Export as Bruno…' }));
 
     expect(eventService.showOpenDialog).toHaveBeenCalledWith(
-      expect.objectContaining({ properties: ['openDirectory', 'createDirectory'] })
+      expect.objectContaining({
+        defaultPath: '.',
+        properties: ['openDirectory', 'createDirectory'],
+      })
     );
     expect(eventService.exportCollection).toHaveBeenCalledWith(
       '/collection',

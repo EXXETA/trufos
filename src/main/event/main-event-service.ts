@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import {
   getVariable,
@@ -38,6 +39,17 @@ import type { McpServerStatus } from 'shim/mcp';
 
 // register stream events
 import './stream-events';
+
+/**
+ * Resolves a relative default path of a file dialog, e.g. a suggested file name, against the
+ * Downloads folder, where Electron also saves downloads by default. An absolute default path is
+ * kept, and without one the operating system chooses the folder, usually the one used last.
+ * @param options the options of the dialog
+ */
+function resolveInDownloads<T extends { defaultPath?: string }>(options: T): T {
+  if (options.defaultPath === undefined) return options;
+  return { ...options, defaultPath: path.resolve(app.getPath('downloads'), options.defaultPath) };
+}
 
 const collectionState = CollectionStateService.instance;
 const httpService = HttpService.instance;
@@ -225,11 +237,11 @@ export class MainEventService implements IEventService {
   }
 
   async showOpenDialog(options: Electron.OpenDialogOptions) {
-    return await dialog.showOpenDialog(this.window!, options);
+    return await dialog.showOpenDialog(this.window!, resolveInDownloads(options));
   }
 
   async showSaveDialog(options: Electron.SaveDialogOptions) {
-    return await dialog.showSaveDialog(this.window!, options);
+    return await dialog.showSaveDialog(this.window!, resolveInDownloads(options));
   }
 
   async importCollection(
@@ -264,9 +276,10 @@ export class MainEventService implements IEventService {
     }
 
     const defaultPath = getSuggestedFilename(headers);
-    const { canceled, filePath: chosenPath } = await dialog.showSaveDialog(this.window!, {
-      defaultPath,
-    });
+    const { canceled, filePath: chosenPath } = await dialog.showSaveDialog(
+      this.window!,
+      resolveInDownloads({ defaultPath })
+    );
 
     if (canceled || !chosenPath) {
       return null;
