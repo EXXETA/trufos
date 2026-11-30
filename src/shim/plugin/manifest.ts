@@ -101,20 +101,44 @@ export const ImporterContribution = z.strictObject({
 });
 export type ImporterContribution = z.infer<typeof ImporterContribution>;
 
-/** An exporter that writes a collection into a file of another format. */
-export const ExporterContribution = z.strictObject({
+/**
+ * An option of an exporter the user fills in before the export, e.g. a password. The Export tab
+ * renders it, and the exporter gets its value by the option's ID, see `ExportOptions.settings`.
+ */
+export const ExportOptionContribution = z.strictObject({
   id: PluginId,
-  /** The name shown to the user, usually the name of the format. */
-  name: z.string().min(1),
-  /** The file extensions of the written file, without a leading dot. */
-  extensions: z.array(z.string().regex(/^[\w-]+$/)).default([]),
+  /** A `text` option is shown as a text field, a `secret` option as a masked one. */
+  type: z.enum(['text', 'secret']),
+  /** The label of the field. */
+  label: z.string().min(1),
+  /** A hint shown below the field. */
+  description: z.string().optional(),
+  /** Shown in the empty field. */
+  placeholder: z.string().optional(),
 });
-export type ExporterContribution = z.infer<typeof ExporterContribution>;
+export type ExportOptionContribution = z.infer<typeof ExportOptionContribution>;
 
 /** Contributions with a duplicate ID would be ambiguous. */
 function hasUniqueIds(contributions: { id: string }[]) {
   return new Set(contributions.map(({ id }) => id)).size === contributions.length;
 }
+
+/** An exporter that writes a collection into a file or directory of another format. */
+export const ExporterContribution = z.strictObject({
+  id: PluginId,
+  /** The name shown to the user, usually the name of the format. */
+  name: z.string().min(1),
+  /** Whether the exporter writes a single file or into a directory. */
+  target: z.enum(['file', 'directory']).default('file'),
+  /** The file extensions of the written file, without a leading dot. Only used for files. */
+  extensions: z.array(z.string().regex(/^[\w-]+$/)).default([]),
+  /** The options the user fills in before the export. */
+  options: z
+    .array(ExportOptionContribution)
+    .refine(hasUniqueIds, 'Duplicate option ID')
+    .default([]),
+});
+export type ExporterContribution = z.infer<typeof ExporterContribution>;
 
 /**
  * What a plugin adds to the app. It is known from the manifest alone, so the app can list and

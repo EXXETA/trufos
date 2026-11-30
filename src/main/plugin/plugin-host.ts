@@ -1,11 +1,18 @@
 import fs from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { readExportedCollection } from 'main/export/service/exported-collection';
+import { PersistenceService } from 'main/persistence/service/persistence-service';
 import {
+  type PluginBodies,
+  type PluginCollectionReader,
   type PluginFileSystem,
   type PluginHost,
   type PluginLogger,
   type PluginManifest,
+  type PluginPermission,
   PluginPermissionScope,
 } from 'shim/plugin';
+import { declares } from 'shim/plugin/permissions';
 
 /** Writes to the log of the app with the ID of the plugin in front of every message. */
 export function createPluginLogger(pluginId: string): PluginLogger {
@@ -24,12 +31,35 @@ function createFileSystem(): PluginFileSystem {
 }
 
 /**
+ * Reads collections for a plugin. Secrets are only included if the plugin declares `secrets`.
+ * @param permissions the permissions the plugin declares
+ */
+function createCollectionReader(permissions: readonly PluginPermission[]): PluginCollectionReader {
+  const secrets = declares(permissions, PluginPermissionScope.SECRETS);
+  return {
+    read: (dirPath, { includeSecrets = false } = {}) =>
+      readExportedCollection(dirPath, secrets && includeSecrets),
+  };
+}
+
+function createBodies(): PluginBodies {
+  return {
+    async openRequestBody(requestDirPath) {
+      const stream = await PersistenceService.instance.openSavedTextBody(requestDirPath);
+      return stream && Readable.toWeb(stream);
+    },
+  };
+}
+
+/**
  * The host API of a plugin. Its capabilities are accessors of the class, so they live on the
  * prototype: they are not enumerable and take no part in spreading, logging or the diff of a
  * failed test, where a capability without its permission would throw.
  */
 class Host implements PluginHost {
   readonly #fs: () => PluginFileSystem;
+  readonly #collection: () => PluginCollectionReader;
+  readonly #bodies: () => PluginBodies;
 
   constructor(
     readonly pluginId: string,
@@ -37,11 +67,23 @@ class Host implements PluginHost {
     manifest: PluginManifest
   ) {
     this.#fs = capability(manifest, PluginPermissionScope.FS, 'fs', createFileSystem);
+    this.#collection = capability(manifest, PluginPermissionScope.COLLECTION, 'collection', () =>
+      createCollectionReader(manifest.permissions)
+    );
+    this.#bodies = capability(manifest, PluginPermissionScope.BODIES, 'bodies', createBodies);
     Object.freeze(this);
   }
 
   get fs() {
     return this.#fs();
+  }
+
+  get collection() {
+    return this.#collection();
+  }
+
+  get bodies() {
+    return this.#bodies();
   }
 }
 
@@ -69,7 +111,7 @@ function capability<T extends object>(
   name: keyof PluginHost,
   create: () => T
 ): () => T {
-  if (!manifest.permissions.some((permission) => permission.scope === scope)) {
+  if (!declares(manifest.permissions, scope)) {
     return () => {
       throw new Error(
         `The plugin "${manifest.id}" uses host.${name}, but its manifest declares no "${scope}" permission`

@@ -4,10 +4,18 @@
   "name": "Test Plugin",
   "version": "1.0.0",
   "description": "Contributes one of each contribution type. Used by the tests of the plugin service.",
-  "engine": "^1.0.0",
-  "permissions": ["fs:pick"],
+  "engine": "^2.0.0",
+  "permissions": ["fs:pick", "collection:read", "bodies:read"],
   "contributes": {
     "importers": [{ "id": "title", "name": "Title", "extensions": ["json"] }],
-    "exporters": [{ "id": "title", "name": "Title", "extensions": ["json"] }]
+    "exporters": [
+      {
+        "id": "title",
+        "name": "Title",
+        "target": "file",
+        "extensions": ["json"],
+        "options": [{ "id": "note", "type": "text", "label": "Note" }]
+      }
+    ]
   }
 }

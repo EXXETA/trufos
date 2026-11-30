@@ -15,6 +15,8 @@ import type { ScriptType } from 'shim/scripting';
  * persistence state: modifying a snapshot never affects the collection on disk.
  */
 export interface RequestSnapshot extends TrufosRequest {
+  /** The directory of the saved request. Not part of its info file. */
+  readonly dirPath: string;
   /** Opens a fresh stream of the saved request body, or `undefined` when there is none. */
   getBodyContent(): Promise<Readable | undefined>;
   /** Opens a fresh stream of the script of the given type, or `undefined` when it does not exist. */

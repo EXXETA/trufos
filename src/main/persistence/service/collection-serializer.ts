@@ -48,7 +48,7 @@ export async function* serializeCollection(
 function toInfoObject(node: CollectionSnapshot | SnapshotChild): InfoObject {
   switch (node.type) {
     case 'request':
-      return omit({ ...node }, 'getBodyContent', 'getScriptContent');
+      return omit({ ...node }, 'dirPath', 'getBodyContent', 'getScriptContent');
     case 'folder':
       return omit({ ...node }, 'children');
     case 'collection':

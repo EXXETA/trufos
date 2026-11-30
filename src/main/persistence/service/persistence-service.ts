@@ -467,6 +467,17 @@ export class PersistenceService {
   }
 
   /**
+   * Opens the saved text body of the request at the given directory, independent of the ID-to-path
+   * mapping, e.g. for a request of a collection that is not open. Drafts are ignored.
+   * @param dirPath the directory of the request
+   * @returns the text body, or undefined if the request has none
+   * @throws if the directory holds no request and no body file
+   */
+  public openSavedTextBody(dirPath: string): Promise<Readable | undefined> {
+    return openSavedTextBody(dirPath, () => this.readInfoFile(dirPath, 'request'));
+  }
+
+  /**
    * Loads the text body of a request from the file system.
    * @param request the request to load the text body for
    * @param encoding the encoding of the text body. Default is binary.
@@ -627,14 +638,8 @@ export class PersistenceService {
    */
   private createRequestSnapshot(request: TrufosRequest, dirPath: string): RequestSnapshot {
     return Object.assign(request, {
-      async getBodyContent() {
-        const filePath = path.join(dirPath, TEXT_BODY_FILE_NAME);
-        if (await exists(filePath)) return createReadStream(filePath);
-        // inline body of a never saved collection (as bytes, like a file stream)
-        const inlineTextBody = getInlineTextBody(request);
-        if (inlineTextBody != null) return Readable.from(Buffer.from(inlineTextBody));
-        return undefined;
-      },
+      dirPath,
+      getBodyContent: () => openSavedTextBody(dirPath, async () => request),
       async getScriptContent(type: ScriptType) {
         const filePath = path.join(dirPath, getScriptFileName(type));
         if (await exists(filePath)) return createReadStream(filePath);
@@ -917,4 +922,21 @@ export class PersistenceService {
   private async writeJson(filePath: string, value: unknown) {
     await fileSystemService.replaceFile(filePath, JSON.stringify(value, null, 2));
   }
+}
+
+/**
+ * Opens the saved text body of a request: its body file, or the body it carries inline if it has
+ * none, e.g. in a never saved collection or an info file of an older version.
+ * @param dirPath the directory of the request
+ * @param getRequest returns the saved request or its info file, only called if there is no body file
+ */
+async function openSavedTextBody(
+  dirPath: string,
+  getRequest: () => Promise<Pick<TrufosRequest, 'body'>>
+): Promise<Readable | undefined> {
+  const filePath = path.join(dirPath, TEXT_BODY_FILE_NAME);
+  if (await exists(filePath)) return createReadStream(filePath);
+  // inline body as bytes, like a file stream
+  const inlineTextBody = getInlineTextBody(await getRequest());
+  return inlineTextBody == null ? undefined : Readable.from(Buffer.from(inlineTextBody));
 }

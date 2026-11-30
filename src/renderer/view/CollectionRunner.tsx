@@ -426,8 +426,9 @@ export function CollectionRunner({ open, onClose }: CollectionRunnerProps) {
               }
               disabled={isRunning}
             >
+              {/* while open, the top corners keep the radius of the closed pill: half its height */}
               <SelectTrigger
-                className="border-border h-7 w-auto min-w-0 flex-1 gap-2 rounded-md border px-2 text-xs"
+                className="h-7 w-auto min-w-0 flex-1 gap-2 px-2 text-xs data-[state=open]:rounded-t-[14px]"
                 aria-label="Select environment"
               >
                 <SelectValue placeholder="No environment" />

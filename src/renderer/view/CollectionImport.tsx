@@ -16,59 +16,12 @@ import {
 import { FilePicker } from '@/components/ui/file-picker';
 import { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { FolderPlusIcon, FolderSearchIcon } from '@/components/icons';
-import type { ImportWarning, IndexedImporter, QualifiedId } from 'shim/plugin';
+import type { IndexedImporter, QualifiedId } from 'shim/plugin';
 import { selectPluginContributions, usePluginStore } from '@/state/pluginStore';
 import { showError } from '@/error/errorHandler';
-import { toast } from '@/components/ui/sonner';
+import { showWarningsToast } from '@/components/shared/WarningsToast';
 
 const eventService = RendererEventService.instance;
-
-function showImportWarnings(warnings: ImportWarning[]) {
-  if (warnings.length === 0) return;
-
-  const groupedWarnings = warnings.reduce<Map<string, ImportWarning[]>>((groups, warning) => {
-    const group = groups.get(warning.message) ?? [];
-    group.push(warning);
-    groups.set(warning.message, group);
-    return groups;
-  }, new Map());
-
-  const visibleGroups = [...groupedWarnings.entries()].slice(0, 3);
-  const hiddenGroupCount = groupedWarnings.size - visibleGroups.length;
-
-  toast.warning('Import incomplete', {
-    description: (
-      <div className="mt-1 space-y-2">
-        <p>
-          Collection imported, but {warnings.length} item(s) were skipped because Trufos can only
-          import supported HTTP requests.
-        </p>
-        <div className="space-y-1">
-          {visibleGroups.map(([message, group]) => {
-            const visibleItems = group
-              .slice(0, 2)
-              .map((warning) => warning.filePath ?? warning.itemName ?? 'Unknown item')
-              .join(', ');
-            const hiddenItemCount = group.length - 2;
-
-            return (
-              <div key={message}>
-                <div className="text-foreground font-medium">{message}</div>
-                <div className="text-muted-foreground">
-                  {visibleItems}
-                  {hiddenItemCount > 0 ? `, +${hiddenItemCount} more` : ''}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {hiddenGroupCount > 0 ? (
-          <div className="text-muted-foreground">+{hiddenGroupCount} more problem type(s)</div>
-        ) : null}
-      </div>
-    ),
-  });
-}
 
 /** A tab of the import dialog: opening a Trufos collection, or an importer of a plugin. */
 type ImportTab = 'Trufos' | QualifiedId;
@@ -219,7 +172,11 @@ export const CollectionImport: React.FC<{ onClose?: () => void; open?: boolean }
           title!
         );
         dirPath = result.dirPath;
-        showImportWarnings(result.warnings);
+        showWarningsToast(
+          'Import incomplete',
+          `Collection imported, but ${result.warnings.length} item(s) were skipped because Trufos can only import supported HTTP requests.`,
+          result.warnings
+        );
       } catch (e) {
         showError(e);
         setIsImporting(false);

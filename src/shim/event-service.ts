@@ -4,7 +4,8 @@ import type { CollectionUiStateInput } from './collection-ui-state';
 import { AppSettings } from './app-settings';
 import { HistoryEntry, HistoryEntrySummary } from './history';
 import type { PluginsSnapshot, QualifiedId } from './plugin/contributions';
-import type { ExportOptions, ImportWarning } from './plugin/host';
+import type { ExportOptions, ExportWarning, ImportWarning } from './plugin/host';
+import type { ExportStrategy } from './export';
 import type { McpServerStatus } from './mcp';
 import type { SerializedDisplayableError } from './error/DisplayableError';
 import type { LogEntry } from './logger';
@@ -132,8 +133,10 @@ export interface OAuth2Endpoints {
   authorizationUrl?: string;
 }
 
-/** A built-in exporter, or the {@link QualifiedId} of an exporter contributed by a plugin. */
-export type ExportStrategy = 'Zip' | QualifiedId;
+export interface ExportResult {
+  /** The problems with parts of the collection that were skipped or exported partially. */
+  warnings: ExportWarning[];
+}
 
 export interface IEventService {
   /**
@@ -260,12 +263,14 @@ export interface IEventService {
   reloadCollectionIfChanged(): Promise<void>;
 
   /**
-   * Open a folder dialog and return the selected directory path.
+   * Open a folder dialog and return the selected directory path. A relative `defaultPath` is
+   * resolved against the Downloads folder, so `'.'` starts in the Downloads folder itself.
    */
   showOpenDialog(options: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue>;
 
   /**
-   * Open a save dialog and return the selected file path.
+   * Open a save dialog and return the selected file path. A relative `defaultPath`, e.g. a file
+   * name, is resolved against the Downloads folder.
    */
   showSaveDialog(options: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue>;
 
@@ -286,19 +291,19 @@ export interface IEventService {
   ): Promise<ImportResult>;
 
   /**
-   * Export the collection at the given directory to the given target file.
-   * Secrets, drafts, request history, and `.gitignore`d files are excluded from the archive.
+   * Export the saved state of the collection at the given directory to the given target.
+   * Drafts and request history are never exported, secrets only if `includeSecrets` is set.
    * @param dirPath The directory path of the collection to export.
-   * @param targetPath The file path to write the export to.
+   * @param targetPath The file or directory to write the export to.
    * @param strategy The export strategy / target format (e.g. Zip).
-   * @param options Optional export settings. Providing a `password` encrypts the archive.
+   * @param options What the user chose, including the values of the options of the exporter.
    */
   exportCollection(
     dirPath: string,
     targetPath: string,
     strategy: ExportStrategy,
-    options?: ExportOptions
-  ): Promise<void>;
+    options: ExportOptions
+  ): Promise<ExportResult>;
 
   /**
    * Save a request or response body to disk. Opens a native save dialog with a suggested filename

@@ -218,3 +218,49 @@ describe('PersistenceService.walkCollection()', () => {
     expect(idToPathMap.has(freshFolder.id)).toBe(false);
   });
 });
+
+describe('PersistenceService.openSavedTextBody()', () => {
+  async function saveRequest() {
+    const collection = getExampleCollection();
+    const request = getExampleRequest(collection.id);
+    collection.children.push(request);
+    await mkdir(collection.dirPath, { recursive: true });
+    await persistenceService.saveCollection(collection, true);
+    return { collection, request, dirPath: path.join(collection.dirPath, 'request') };
+  }
+
+  it('streams the body file of a request', async () => {
+    const { request, dirPath } = await saveRequest();
+    await persistenceService.writeTextBody(request, 'saved body');
+
+    expect(await streamToString(await persistenceService.openSavedTextBody(dirPath))).toBe(
+      'saved body'
+    );
+  });
+
+  it('streams the body an info file carries inline', async () => {
+    const { dirPath } = await saveRequest();
+    const infoFilePath = path.join(dirPath, 'request.json');
+    const info = JSON.parse(await fs.readFile(infoFilePath, 'utf8'));
+    info.body.text = 'inline body';
+    await fs.writeFile(infoFilePath, JSON.stringify(info));
+
+    expect(await streamToString(await persistenceService.openSavedTextBody(dirPath))).toBe(
+      'inline body'
+    );
+  });
+
+  it('returns nothing for a request without a text body', async () => {
+    const { dirPath } = await saveRequest();
+
+    expect(await persistenceService.openSavedTextBody(dirPath)).toBeUndefined();
+  });
+
+  it('throws for a directory without a request', async () => {
+    const { collection } = await saveRequest();
+
+    await expect(
+      persistenceService.openSavedTextBody(path.join(collection.dirPath, 'missing'))
+    ).rejects.toThrow();
+  });
+});

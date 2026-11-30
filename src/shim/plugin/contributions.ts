@@ -35,7 +35,10 @@ type IndexedContribution<T extends { id: string }> = Omit<T, 'id'> & {
 };
 
 export type IndexedImporter = IndexedContribution<ImporterContribution>;
-export type IndexedExporter = IndexedContribution<ExporterContribution>;
+export type IndexedExporter = IndexedContribution<ExporterContribution> & {
+  /** Whether the exporter can export secrets, i.e. its plugin declares the `secrets` permission. */
+  canExportSecrets: boolean;
+};
 
 /** The contributions of all enabled plugins, built from their manifests. */
 export interface PluginContributions {

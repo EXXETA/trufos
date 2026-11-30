@@ -175,9 +175,12 @@ already covers the directory.
   | `fs:pick`                | `host.fs`         | accesses any file on the computer |
   | `network:<host pattern>` | `host.fetch`      | connects to the named hosts       |
   | `exec:<binary>`          | `host.exec`       | runs the named program (git)      |
-  | `secrets`                | `host.secrets`    | stores its own secrets            |
+  | `secrets`                | `host.collection` | reads the secrets of a collection |
 
-  Only `host.fs` exists so far; the others are added with the first contribution that needs them.
+  `host.fs`, `host.collection` (read only) and `host.bodies` exist so far; the others are added
+  with the first contribution that needs them. `host.collection` and `host.bodies` read the saved
+  state of a collection, see [Exporters](#exporters). `secrets` does not add a capability yet: it
+  lets `host.collection` include the secrets of a collection when asked to.
   `host.fs` is not limited to the area its permission names yet, so `fs:collection` and `fs:pick`
   only state what a plugin intends to access, and the Plugins page shows both as access to any file.
   `host.fs` mirrors Node's `fs/promises` method by method (`readFile`, `writeFile`, later `readdir`,
@@ -275,6 +278,40 @@ Points to keep when filling this in:
 - Every method of `PluginHost` is wrapped so that a throwing plugin never takes the app down:
   errors are logged with the plugin id and surfaced as a `DisplayableError` where a user action
   caused them.
+
+## Exporters
+
+An exporter works on a directory, like an importer: it gets the directory of the collection and
+what the user chose (`exportCollection(dirPath, targetPath, { includeSecrets, settings }, reportWarning)`).
+It does not parse the info files itself, but reads the collection through the host, so it keeps
+working when the info file version is bumped:
+
+- `host.collection.read(dirPath, { includeSecrets })` (`collection:read`) returns the saved state
+  of the collection as a tree of plain data, walked through the persistence layer, so the info
+  files are migrated. Drafts are not part of it, the scripts are inline strings and the text bodies
+  are left out. Every request carries its `dirPath`.
+- `host.bodies.openRequestBody(request.dirPath)` (`bodies:read`) streams a text body as a
+  `ReadableStream<Uint8Array>`, from the body file or the text an older info file carries inline.
+- Secrets, i.e. auth and secret variables, are only in the tree if the plugin asks for them and
+  declares `secrets`. An exporter passes `includeSecrets` on from its options; the Export tab
+  disables the checkbox for an exporter whose plugin cannot read them.
+
+Both capabilities are stateless and keyed by directory, not tied to a running export, so other
+contributions can read a collection the same way later. An earlier version handed exporters an
+opaque export ID instead, so the host could enforce the user's choice and limit reading to the
+running export. Plugins are first-party and the permissions are API discipline rather than a
+boundary (see [Permissions](#permissions)), so that bought nothing but a registry with a lifetime.
+
+The `target` of an exporter contribution says whether it writes a `file` (a save dialog with its
+`extensions`) or into a `directory` (a directory picker). The warnings the exporter reports are
+logged and shown in a toast after the export.
+
+Anything else the user chooses for an export is an option the contribution declares, e.g.
+`{ "id": "token", "type": "secret", "label": "API token" }`. The Export tab renders a field for each
+option and the exporter gets the filled-in values as `settings`, by option ID. The built-in
+exporters are described the same way in `BUILT_IN_EXPORTERS` (`shim/export.ts`), e.g. the password
+of the ZIP export, so the Export tab treats every exporter alike and knows none of them by name.
+Only the IDs of the settings are logged, because their values may be secret.
 
 ## PluginService
 
@@ -435,11 +472,12 @@ In this order, each as its own pull request:
 
 Decisions taken while building stage 1, with the reasoning, so they are not reopened by accident.
 
-- **The Zip exporter as a plugin.** It writes Trufos' own format and needs the persistence layer and
-  the decrypted secrets of a collection (`includeSecrets`), which plugins never get. Its only
-  dependency, `@zip.js/zip.js`, stays in core anyway, because stage 2 unzips downloaded plugins
-  with it. It implements the same `CollectionExporter` interface as plugin exporters and is
-  registered as the built-in `Zip` strategy.
+- **The Zip exporter as a plugin.** It writes Trufos' own format: the info files as they are on
+  disk, through the serializer of the persistence layer and optionally encrypted with a password,
+  instead of the plain tree plugins get from `host.collection`. Its only dependency, `@zip.js/zip.js`, stays in core anyway, because
+  stage 2 unzips downloaded plugins with it. It implements the same `CollectionExporter` interface as
+  plugin exporters, declares its `password` option in `BUILT_IN_EXPORTERS` and is registered as the
+  built-in `Zip` strategy.
 - **`engine` as a major version only.** `SemVer.satisfies()` in `main/util/semver.ts` matches exact
   versions and caret ranges, so a plugin can require the minor version that added an API it uses.
 

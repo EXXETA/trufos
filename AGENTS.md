@@ -46,6 +46,11 @@ Key renderer directories:
 
 ## Code Conventions
 
+- **Maintainability comes first**, ahead of performance and cleverness. Prefer the simplest
+  design that does the job: one code path instead of special cases, a named helper instead of a
+  repeated inline check, and no extra machinery (registries, lifetimes, enforcement) unless the
+  requirements need it. Plugins are first-party, trusted code, so the host API does not have to
+  defend against them. Optimize a rarely used path only when a measured problem calls for it.
 - All code must be **TypeScript** with strict typing – never introduce `any`, and avoid
   broad casts such as `as unknown as X` that bypass the type checker.
 - Annotate **explicit return types** on exported functions, hooks, and public class methods

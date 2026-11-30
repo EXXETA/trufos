@@ -7,7 +7,6 @@ import { JsonFile } from 'main/persistence/json-file';
 import { Initializable } from 'main/shared/initializable';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { Collection } from 'shim/objects/collection';
-import type { ExportStrategy } from 'shim/event-service';
 import {
   type CollectionExporter,
   type CollectionImporter,
@@ -18,11 +17,13 @@ import {
   type PluginLogger,
   type PluginsSnapshot,
   PluginManifest,
+  PluginPermissionScope,
   type QualifiedId,
   qualifyId,
   splitQualifiedId,
 } from 'shim/plugin';
 import { BUNDLED_PLUGINS, type BundledPlugin } from './bundled-plugins';
+import { declares } from 'shim/plugin/permissions';
 import { createPluginHost, createPluginLogger } from './plugin-host';
 
 export const VERSION = new SemVer(1, 0, 0);
@@ -129,7 +130,12 @@ export class PluginService extends EventEmitter<PluginServiceEvents> implements 
     });
     return {
       importers: manifests.flatMap((m) => m.contributes.importers.map((c) => index(m, c))),
-      exporters: manifests.flatMap((m) => m.contributes.exporters.map((c) => index(m, c))),
+      exporters: manifests.flatMap((m) =>
+        m.contributes.exporters.map((c) => ({
+          ...index(m, c),
+          canExportSecrets: declares(m.permissions, PluginPermissionScope.SECRETS),
+        }))
+      ),
     };
   }
 
@@ -178,13 +184,15 @@ export class PluginService extends EventEmitter<PluginServiceEvents> implements 
    * @returns the exporter, or undefined if no usable plugin contributes it
    * @throws if the plugin cannot be activated or does not implement the exporter
    */
-  public async getExporter(id: ExportStrategy): Promise<CollectionExporter | undefined> {
+  public async getExporter(id: QualifiedId): Promise<CollectionExporter | undefined> {
     const resolved = await this.resolve('exporters', id);
     if (resolved === undefined) return undefined;
     const { plugin, implementation: exporter } = resolved;
     return {
-      exportCollection: (dirPath, targetPath, options) =>
-        this.guard(plugin, () => exporter.exportCollection(dirPath, targetPath, options)),
+      exportCollection: (dirPath, targetPath, options, reportWarning) =>
+        this.guard(plugin, () =>
+          exporter.exportCollection(dirPath, targetPath, options, reportWarning)
+        ),
     };
   }
 

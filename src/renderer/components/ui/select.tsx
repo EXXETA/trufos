@@ -5,25 +5,28 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SmallArrow } from '@/components/icons';
 
-type SelectTriggerProps = React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
-  isOpen?: boolean; // Optional boolean for isOpen
-};
-
 const Select = SelectPrimitive.Root;
 
 const SelectGroup = SelectPrimitive.Group;
 
 const SelectValue = SelectPrimitive.Value;
 
+/**
+ * The trigger of a select. While the select is open, it turns into the top of one shape with the
+ * content below it, see {@link SelectContent}.
+ */
 const SelectTrigger = React.forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Trigger>,
-  SelectTriggerProps
->(({ className, children, isOpen, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
+>(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'cursor-pointer',
+      'group cursor-pointer',
       'flex h-10 items-center justify-between',
+      'border-border focus-visible:border-accent-secondary rounded-full border px-3',
+      // while open, the top corners keep the radius of the closed pill: half of h-10
+      'data-[state=open]:border-accent-primary data-[state=open]:rounded-t-[20px] data-[state=open]:rounded-b-none',
       'text-text-primary',
       'placeholder:text-muted-foreground text-sm focus-visible:outline-hidden',
       'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
@@ -35,10 +38,7 @@ const SelectTrigger = React.forwardRef<
 
     <SelectPrimitive.Icon
       asChild
-      className={cn(
-        'transition-transform duration-300 ease-in-out',
-        isOpen ? 'rotate-180' : 'rotate-0'
-      )}
+      className="transition-transform duration-300 ease-in-out group-data-[state=open]:rotate-180"
     >
       <SmallArrow />
     </SelectPrimitive.Icon>
@@ -74,6 +74,12 @@ const SelectScrollDownButton = React.forwardRef<
 ));
 SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayName;
 
+/**
+ * The content of a select. It always opens directly below the trigger, without a gap and with a
+ * flat top, so both form one shape. It does not flip above the trigger when there is too little
+ * space below, because the trigger could not follow; it shrinks to the available height and
+ * scrolls instead.
+ */
 const SelectContent = React.forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
@@ -82,29 +88,28 @@ const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        'relative z-50 max-h-96',
-        'overflow-hidden rounded-md',
+        'relative z-50 max-h-(--radix-select-content-available-height)',
+        'overflow-hidden rounded-b-md',
         'border-border border',
         'data-[state=open]:animate-in',
         'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-        'data-[side=bottom]:slide-in-from-top-0 data-[side=left]:slide-in-from-right-0',
-        'data-[side=right]:slide-in-from-left-0 data-[side=top]:slide-in-from-bottom-0',
-        position === 'popper' &&
-          'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1' +
-            ' data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
+        {
+          // on the content, not the viewport, so its border does not make it wider than the trigger
+          'min-w-(--radix-select-trigger-width)': position === 'popper',
+        },
         className
       )}
       position={position}
+      side="bottom"
+      avoidCollisions={false}
       {...props}
     >
       <SelectScrollUpButton />
       <SelectPrimitive.Viewport
-        className={cn(
-          'bg-background-secondary',
-          position === 'popper' &&
-            'h-(--radix-select-trigger-height) w-full min-w-(--radix-select-trigger-width)'
-        )}
+        className={cn('bg-background-secondary', {
+          'h-(--radix-select-trigger-height) w-full': position === 'popper',
+        })}
       >
         {children}
       </SelectPrimitive.Viewport>
@@ -136,7 +141,7 @@ const SelectItem = React.forwardRef<
       'relative flex w-full cursor-default select-none',
       'hover:bg-border hover:cursor-pointer',
       'data-highlighted:bg-divider',
-      'items-center px-[16px] py-[12px] text-sm outline-hidden data-disabled:pointer-events-none data-disabled:opacity-50',
+      'items-center px-4 py-3 text-sm outline-hidden data-disabled:pointer-events-none data-disabled:opacity-50',
       className
     )}
     {...props}

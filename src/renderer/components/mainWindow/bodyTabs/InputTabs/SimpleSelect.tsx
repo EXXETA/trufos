@@ -6,7 +6,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useState } from 'react';
 
 export interface SimpleSelectProps<T> {
   value?: T;
@@ -17,15 +16,10 @@ export interface SimpleSelectProps<T> {
 
 export function SimpleSelect<T extends string>(props: SimpleSelectProps<T>) {
   const { value, onValueChange, placeholder, items } = props;
-  const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <Select
-      value={value}
-      onValueChange={(value) => onValueChange(value as T)}
-      onOpenChange={setIsOpen}
-    >
-      <SelectTrigger className="h-fit w-fit p-0" isOpen={isOpen}>
+    <Select value={value} onValueChange={(value) => onValueChange(value as T)}>
+      <SelectTrigger className="h-fit w-fit border-0 p-0">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
 

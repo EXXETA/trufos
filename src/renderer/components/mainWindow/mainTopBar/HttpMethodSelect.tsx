@@ -1,4 +1,4 @@
-import { FC, useEffect, useRef, useCallback, useState, JSX } from 'react';
+import { FC, useEffect, useRef, useCallback, JSX } from 'react';
 import {
   Select,
   SelectContent,
@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select';
 import { RequestMethod } from 'shim/objects/request-method';
 import { httpMethodColor } from '@/lib/http-method-color';
+import { cn } from '@/lib/utils';
 
 interface HttpMethodSelectProps {
   selectedHttpMethod: RequestMethod;
@@ -20,8 +21,6 @@ export const HttpMethodSelect: FC<HttpMethodSelectProps> = ({
   selectedHttpMethod,
   onHttpMethodChange,
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
-
   const httpMethodSelectRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -45,23 +44,25 @@ export const HttpMethodSelect: FC<HttpMethodSelectProps> = ({
     return items;
   }, []);
 
+  // the longest method names need a wider trigger
+  const isLongMethod = [RequestMethod.OPTIONS, RequestMethod.CONNECT].includes(selectedHttpMethod);
+
   return (
-    <Select
-      defaultValue={selectedHttpMethod}
-      onValueChange={onHttpMethodChange}
-      onOpenChange={setIsOpen}
-      open={isOpen}
-    >
+    <Select defaultValue={selectedHttpMethod} onValueChange={onHttpMethodChange}>
+      {/* the right side joins the URL input, so its corners stay square, also while open */}
       <SelectTrigger
-        className={`cursor-pointer border ${isOpen ? 'border-accent-primary rounded-tl-3xl rounded-bl-none' : 'border-border rounded-l-full'} ease ${[RequestMethod.OPTIONS, RequestMethod.CONNECT].includes(selectedHttpMethod) ? 'min-w-32' : 'min-w-25.5'} p-[8px_8px_8px_16px] transition-colors duration-300`}
-        isOpen={isOpen}
+        className={cn(
+          'ease p-[8px_8px_8px_16px] transition-colors duration-300',
+          'rounded-r-none data-[state=open]:rounded-tr-none',
+          { 'min-w-32': isLongMethod, 'min-w-25.5': !isLongMethod }
+        )}
       >
         <SelectValue ref={httpMethodSelectRef}>
           <div className="mr-2">{selectedHttpMethod}</div>
         </SelectValue>
       </SelectTrigger>
 
-      <SelectContent className="mt-0 max-h-full rounded-t-none data-[side=bottom]:translate-y-0 data-[side=left]:-translate-x-0 data-[side=right]:translate-x-0 data-[side=top]:-translate-y-0">
+      <SelectContent>
         <SelectGroup>{renderItems()}</SelectGroup>
       </SelectContent>
     </Select>

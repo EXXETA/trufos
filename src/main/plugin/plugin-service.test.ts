@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import type { PluginInstance, PluginModule, QualifiedId } from 'shim/plugin';
 import testPluginManifest from 'plugins/__fixtures__/test-plugin/plugin.json';
+import { createPersistedCollection } from 'main/export/service/export.test-helpers';
 import type { BundledPlugin } from './bundled-plugins';
 import { PluginService, VERSION } from './plugin-service';
 
@@ -25,7 +26,7 @@ function fakeInstance(): PluginInstance {
 }
 
 /** A plugin with an importer and an exporter, both with the ID `x`. */
-function fakePlugin(id: string, activate: PluginModule['activate'], engine = '^1.0.0') {
+function fakePlugin(id: string, activate: PluginModule['activate'], engine = '^2.0.0') {
   return {
     manifest: {
       id,
@@ -60,7 +61,15 @@ describe('PluginService', () => {
         },
       ],
       exporters: [
-        { id: 'test-plugin.title', pluginId: 'test-plugin', name: 'Title', extensions: ['json'] },
+        {
+          id: 'test-plugin.title',
+          pluginId: 'test-plugin',
+          name: 'Title',
+          target: 'file',
+          extensions: ['json'],
+          options: [{ id: 'note', type: 'text', label: 'Note' }],
+          canExportSecrets: false,
+        },
       ],
     });
     expect(plugin.load).not.toHaveBeenCalled();
@@ -82,12 +91,24 @@ describe('PluginService', () => {
 
   it('routes an exporter to the plugin', async () => {
     const service = await createService(testPlugin());
+    const { collection } = await createPersistedCollection();
     const targetPath = path.join(tmpdir(), 'export.json');
+    const reportWarning = vi.fn();
 
     const exporter = await service.getExporter('test-plugin.title');
-    await exporter?.exportCollection('/collection', targetPath);
+    await exporter?.exportCollection(
+      collection.dirPath,
+      targetPath,
+      { includeSecrets: false, settings: { note: 'hello' } },
+      reportWarning
+    );
 
-    expect(JSON.parse(await readFile(targetPath, 'utf8'))).toEqual({ dirPath: '/collection' });
+    expect(JSON.parse(await readFile(targetPath, 'utf8'))).toEqual({
+      title: 'my collection',
+      note: 'hello',
+      requests: [{ title: 'my request', body: 'hello world' }],
+    });
+    expect(reportWarning).not.toHaveBeenCalled();
   });
 
   it.each<QualifiedId>(['test-plugin.unknown', 'unknown.title'])(
@@ -147,7 +168,11 @@ describe('PluginService', () => {
         name: 'Test Plugin',
         version: '1.0.0',
         description: testPluginManifest.description,
-        permissions: [{ scope: 'fs', value: 'pick' }],
+        permissions: [
+          { scope: 'fs', value: 'pick' },
+          { scope: 'collection', value: 'read' },
+          { scope: 'bodies', value: 'read' },
+        ],
         enabled: true,
         error: undefined,
       },
@@ -174,11 +199,11 @@ describe('PluginService', () => {
   });
 
   it('disables a plugin that requires another plugin API version', async () => {
-    const plugin = fakePlugin('future', () => ({}), '^2.0.0');
+    const plugin = fakePlugin('future', () => ({}), '^3.0.0');
     const service = await createService(plugin);
 
     expect(service.pluginInfos).toEqual([
-      expect.objectContaining({ id: 'future', error: expect.stringContaining('^2.0.0') }),
+      expect.objectContaining({ id: 'future', error: expect.stringContaining('^3.0.0') }),
     ]);
     expect(service.contributions.importers).toEqual([]);
     expect(await service.getImporter('future.x')).toBeUndefined();

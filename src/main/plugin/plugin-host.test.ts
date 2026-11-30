@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { PluginManifest } from 'shim/plugin';
+import { type ExportedRequest, PluginManifest } from 'shim/plugin';
+import { createPersistedCollection } from 'main/export/service/export.test-helpers';
+import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { createPluginHost } from './plugin-host';
 
 function manifest(permissions: string[] = []) {
@@ -10,7 +12,7 @@ function manifest(permissions: string[] = []) {
     id: 'fake',
     name: 'Fake',
     version: '1.0.0',
-    engine: '^1.0.0',
+    engine: '^2.0.0',
     permissions,
   });
 }
@@ -39,11 +41,15 @@ describe('createPluginHost', () => {
   });
 
   // a plugin can only use what its manifest declares, so the manifest cannot go stale
-  it('throws when a capability is used without its permission', () => {
+  it.each([
+    ['fs', 'fs'],
+    ['collection', 'collection'],
+    ['bodies', 'bodies'],
+  ] as const)('throws when host.%s is used without its permission', (name, scope) => {
     const host = createPluginHost(manifest());
 
-    expect(() => host.fs).toThrow(
-      'The plugin "fake" uses host.fs, but its manifest declares no "fs" permission'
+    expect(() => host[name]).toThrow(
+      `The plugin "fake" uses host.${name}, but its manifest declares no "${scope}" permission`
     );
   });
 
@@ -122,5 +128,45 @@ describe('createPluginHost', () => {
     await host.fs.writeFile(filePath, data);
 
     expect(new Uint8Array(await readFile(filePath))).toEqual(data);
+  });
+});
+
+describe('createPluginHost for exports', () => {
+  /** Creates a collection with a secret variable. */
+  async function createCollection() {
+    const { collection } = await createPersistedCollection();
+    collection.variables = { token: { value: 's3cr3t', secret: true } };
+    await PersistenceService.instance.saveCollection(collection);
+    return collection;
+  }
+
+  it('reads a collection without secrets with "collection:read"', async () => {
+    const host = createPluginHost(manifest(['collection:read']));
+    const { dirPath } = await createCollection();
+
+    const collection = await host.collection.read(dirPath, { includeSecrets: true });
+
+    expect(collection.title).toBe('my collection');
+    expect(collection.variables).toEqual({});
+  });
+
+  it('includes the secrets with "secrets" if asked to', async () => {
+    const host = createPluginHost(manifest(['collection:read', 'secrets']));
+    const { dirPath } = await createCollection();
+
+    expect((await host.collection.read(dirPath)).variables).toEqual({});
+    const collection = await host.collection.read(dirPath, { includeSecrets: true });
+    expect(collection.variables.token?.value).toBe('s3cr3t');
+  });
+
+  it('streams a request body with "bodies:read"', async () => {
+    const host = createPluginHost(manifest(['collection:read', 'bodies:read']));
+    const { dirPath } = await createCollection();
+
+    const [request] = (await host.collection.read(dirPath)).children;
+    const stream = await host.bodies.openRequestBody((request as ExportedRequest).dirPath);
+
+    expect(stream).toBeInstanceOf(ReadableStream);
+    expect(await new Response(stream).text()).toBe('hello world');
   });
 });
