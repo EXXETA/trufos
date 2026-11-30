@@ -197,7 +197,7 @@ export interface IEventService {
   discoverOAuth2Endpoints(issuerUrl: string): Promise<OAuth2Endpoints>;
 
   /**
-   * @returns The version of the app
+   * @returns The version of the app as shown to the user, including the commit of a development build
    */
   getAppVersion(): Promise<string>;
 

@@ -1,5 +1,20 @@
 name: Release Pipeline
 
+# Builds the version in package.json from the `release` branch and uploads it to a draft GitHub
+# release. The macOS build runs on GitLab, which is triggered by the same branch. To release X.Y.Z:
+#
+# 1. Bump the `version` in package.json to X.Y.Z via a PR `chore: release vX.Y.Z` on `main`.
+# 2. Fast-forward `release` to that commit and push it. This pipeline creates the draft `vX.Y.Z`
+#    targeting the pushed commit and uploads the Windows and Linux builds. It fails if `vX.Y.Z` was
+#    released already. Pushing again before publishing recreates the draft for the new commit, so
+#    its assets (including the macOS ones) and release notes are gone and have to be redone. For
+#    the same reason, use "Re-run failed jobs" rather than "Re-run all jobs" after a failed build.
+#    Runs for an outdated commit of `release` fail.
+# 3. The GitLab pipeline uploads the macOS builds, but only if the draft `vX.Y.Z` exists, is still
+#    a draft and targets the commit that was built. Otherwise a newer push has replaced it.
+# 4. Review the release notes and assets, then publish the draft. GitHub creates the tag on the
+#    target commit then, so do not create it yourself.
+
 permissions:
   contents: write
 
@@ -8,19 +23,65 @@ on:
     branches:
       - release
 
+# Runs one after another, so that only one of them changes the draft at a time. A running one is not
+# cancelled, as re-running an outdated run would otherwise cancel the build of the current commit.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  # Runs once before all builds, so that they upload to a single draft that targets the pushed commit.
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+
+      # The releases are listed instead of looked up by tag, so that a failed request fails the step
+      # instead of looking like a missing release, and because drafts can share a tag.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          HEAD_SHA=$(gh api "repos/$GH_REPO/branches/release" --jq .commit.sha)
+          if [ "$HEAD_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::release has moved on to $HEAD_SHA, this run is outdated."
+            exit 1
+          fi
+          TAG="v$(jq -r .version package.json)"
+          RELEASES=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.draft) \(.id)\"")
+          if grep -q '^false ' <<< "$RELEASES"; then
+            echo "::error::$TAG is released already. Bump the version in package.json."
+            exit 1
+          fi
+          for ID in $(cut -s -d' ' -f2 <<< "$RELEASES"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+          done
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
   linux:
     name: Linux
+    needs: prepare
     uses: ./.github/workflows/linux-packages.yml
     with:
       publish: true
 
   windows:
     name: Windows
+    needs: prepare
     runs-on: windows-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Install Node.js
         uses: actions/setup-node@v6

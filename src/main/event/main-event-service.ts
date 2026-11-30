@@ -33,6 +33,7 @@ import type { ExportOptions, PluginsSnapshot, QualifiedId } from 'shim/plugin';
 import { McpServerService } from 'main/mcp/mcp-server-service';
 import { McpAccessToken } from 'main/mcp/access-token';
 import type { McpServerStatus } from 'shim/mcp';
+import { getDisplayVersion } from 'main/util/app-version';
 
 // register stream events
 import './stream-events';
@@ -180,7 +181,7 @@ export class MainEventService implements IEventService {
   }
 
   async getAppVersion() {
-    return app.getVersion();
+    return getDisplayVersion();
   }
 
   // the variables are read on the queue, so the edits the renderer dispatched before are applied
