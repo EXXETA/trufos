@@ -174,7 +174,7 @@ export const ModularForm = ({
               value={getString(key)}
               onValueChange={(value) => onDataChanged({ [key]: value })}
             >
-              <SelectTrigger className="border-border bg-background-primary w-full rounded-md border px-3 py-2">
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder={placeholder ?? `Select ${label.toLowerCase()}`} />
               </SelectTrigger>
               <SelectContent>
