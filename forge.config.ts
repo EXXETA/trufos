@@ -148,7 +148,6 @@ const config: ForgeConfig = {
           owner: 'EXXETA',
           name: 'trufos',
         },
-        prerelease: true,
       },
     },
   ],

@@ -41,8 +41,8 @@ export function FooterBar() {
           aria-label="Visit Trufos GitHub repository"
           className="hover:text-foreground flex items-center gap-2 text-(--text-secondary) transition-colors duration-300"
         >
-          <span className="flex h-3.75 w-6.5 shrink-0 items-center self-center text-[12px] leading-[1.2] font-medium whitespace-pre normal-case no-underline">
-            {appVersion ?? null}
+          <span className="flex h-3.75 shrink-0 items-center self-center text-[12px] leading-[1.2] font-medium whitespace-pre normal-case no-underline">
+            {appVersion}
           </span>
           <GithubIcon />
         </a>

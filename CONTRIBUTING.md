@@ -55,11 +55,8 @@ For this repository we have agreed on the following git workflow:
 - Once a feature or a fix has been completed and tested, it can be merged into `main` via a PR
   - Use a merge commit, no fast forward merges!
   - Preferably rebase your branch onto `main` before completing the PR
-- Once the `main` branch reaches a stable state, we can create a release by...
-  - creating an annotated tag `vX.Y.Z` for the target commit on the `main` branch
-    - tag message should be: `Release vX.Y.Z`
-  - creating a release on github that references the tag
-  - attaching the release binaries to the github release
+- Releases are created by the maintainers, see the
+  [release pipeline](https://github.com/EXXETA/trufos/blob/main/.github/workflows/release.yml)
 
 ## Code Formatting
 
