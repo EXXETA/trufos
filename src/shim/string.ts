@@ -31,6 +31,28 @@ export function sanitizeTitle(title: string): string {
   return truncate(name, MAX_TITLE_DIR_NAME_LENGTH, '-') || FALLBACK_TITLE_DIR_NAME;
 }
 
+/** Runs of characters that are not allowed in file names on at least one operating system. */
+// eslint-disable-next-line no-control-regex
+const INVALID_FILE_NAME_CHARACTERS = /[<>:"/\\|?*\u0000-\u001F]+/g;
+
+/** Names that Windows reserves for devices, with or without an extension. */
+const RESERVED_DEVICE_NAMES = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
+
+/**
+ * Makes a name usable as a file name on every operating system. Unlike {@link sanitizeTitle}, it
+ * keeps the name as it is where possible: its case, spaces and extension. The name is not
+ * shortened, because that could cut off its extension; shorten a title with {@link truncate} first.
+ * @param name the name, e.g. a title or a file name suggested by a server
+ * @returns the name with every run of invalid characters replaced by an underscore, without
+ *  leading dots, which hide a file, and trailing dots and spaces, which Windows drops. Never empty:
+ *  {@link FALLBACK_TITLE_DIR_NAME} is returned if nothing remains.
+ */
+export function sanitizeFileName(name: string): string {
+  const sanitized = name.replace(INVALID_FILE_NAME_CHARACTERS, '_').replace(/^[.\s]+|[.\s]+$/g, '');
+  if (sanitized === '') return FALLBACK_TITLE_DIR_NAME;
+  return RESERVED_DEVICE_NAMES.test(sanitized) ? `_${sanitized}` : sanitized;
+}
+
 /**
  * Finds a unique name by appending a counter to the base name until it is not taken anymore,
  * e.g. `pets`, `pets-2`, `pets-3`. Used for directory names, variable names and environment keys.

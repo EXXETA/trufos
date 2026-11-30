@@ -19,6 +19,7 @@ const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error:
 const fileSystem: PluginFileSystem = {
   readdir: fs.readdir,
   stat: fs.stat,
+  mkdir: fs.mkdir,
   readFile: fs.readFile,
   writeFile: fs.writeFile,
 };
@@ -153,6 +154,36 @@ params:query {
       { key: 'limit', value: '10', isActive: true },
       { key: 'disabled', value: 'nope', isActive: false },
     ]);
+  });
+
+  it('does not duplicate query parameters that are in the URL and in params:query', async () => {
+    const collectionDir = await createBrunoCollection('Test', {
+      'search.bru': `
+meta {
+  name: Search
+  type: http
+  seq: 1
+}
+get {
+  url: https://api.example.com/search?q=hello
+  body: none
+  auth: none
+}
+params:query {
+  q: hello
+  ~limit: 10
+}`,
+    });
+
+    const request = (await importCollection(collectionDir)).children[0] as TrufosRequest;
+
+    expect(request.url).toEqual({
+      base: 'https://api.example.com/search',
+      query: [
+        { key: 'q', value: 'hello', isActive: true },
+        { key: 'limit', value: '10', isActive: false },
+      ],
+    });
   });
 
   it('imports bearer auth', async () => {

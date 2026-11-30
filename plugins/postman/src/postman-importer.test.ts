@@ -18,6 +18,7 @@ const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error:
 const fileSystem: PluginFileSystem = {
   readdir: fs.readdir,
   stat: fs.stat,
+  mkdir: fs.mkdir,
   readFile: fs.readFile,
   writeFile: fs.writeFile,
 };
