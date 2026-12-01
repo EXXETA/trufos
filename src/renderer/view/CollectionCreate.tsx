@@ -70,7 +70,7 @@ export const CollectionCreate: React.FC<{
           icon={<FolderPlusIcon size={36} />}
           onFileSelected={setTargetEntry}
           onFileRemoved={() => setTargetEntry(undefined)}
-          directoryMode
+          mode={{ type: 'directory' }}
           controlled
         />
 

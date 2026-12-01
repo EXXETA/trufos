@@ -4,6 +4,7 @@ import { useDefaultLayout } from 'react-resizable-panels';
 import { Menubar } from '@/view/Menubar';
 import { RequestWindow } from '@/view/RequestWindow';
 import { CollectionRunner } from '@/view/CollectionRunner';
+import { CollectionExport } from '@/view/CollectionExport';
 import { CollectionSettingsModal } from '@/components/shared/settings/CollectionSettingsModal';
 import { FolderSettingsModal } from '@/components/shared/settings/FolderSettingsModal';
 import { AppSettingsModal } from '@/components/shared/settings/AppSettingsModal';
@@ -22,6 +23,7 @@ import { useAppSettingsStore } from '@/state/appSettingsStore';
 import {
   selectIsCollectionRunnerOpen,
   selectIsCollectionSettingsOpen,
+  selectIsCollectionExportOpen,
   selectFolderSettingsId,
   selectIsCommandPaletteOpen,
   selectIsAppSettingsOpen,
@@ -39,6 +41,7 @@ const MIN_REQUEST_WINDOW_PIXELS = 500;
 export const App = () => {
   const isCollectionRunnerOpen = useViewStore(selectIsCollectionRunnerOpen);
   const isCollectionSettingsOpen = useViewStore(selectIsCollectionSettingsOpen);
+  const isCollectionExportOpen = useViewStore(selectIsCollectionExportOpen);
   const folderSettingsId = useViewStore(selectFolderSettingsId);
   const isCommandPaletteOpen = useViewStore(selectIsCommandPaletteOpen);
   const isAppSettingsOpen = useViewStore(selectIsAppSettingsOpen);
@@ -46,6 +49,7 @@ export const App = () => {
   const {
     closeCollectionRunner,
     closeCollectionSettings,
+    closeCollectionExport,
     closeFolderSettings,
     openCommandPalette,
     closeCommandPalette,
@@ -59,6 +63,7 @@ export const App = () => {
     // Entry points of the native application menu (Collection > ...).
     const onShowCollectionRunner = () => useViewStore.getState().openCollectionRunner();
     const onShowCollectionSettings = () => useViewStore.getState().openCollectionSettings();
+    const onShowCollectionExport = () => useViewStore.getState().openCollectionExport();
     const onShowAppSettings = () => useViewStore.getState().openAppSettings();
     const onShowHistory = () => useViewStore.getState().setSidebarView('history');
     const onHistoryChanged: MainProcessEventListener<MainProcessEvent.HistoryChanged> = (
@@ -79,6 +84,7 @@ export const App = () => {
     eventService
       .on(MainProcessEvent.ShowCollectionRunner, onShowCollectionRunner)
       .on(MainProcessEvent.ShowCollectionSettings, onShowCollectionSettings)
+      .on(MainProcessEvent.ShowCollectionExport, onShowCollectionExport)
       .on(MainProcessEvent.ShowAppSettings, onShowAppSettings)
       .on(MainProcessEvent.ShowHistory, onShowHistory)
       .on(MainProcessEvent.HistoryChanged, onHistoryChanged)
@@ -101,6 +107,7 @@ export const App = () => {
       eventService
         .removeListener(MainProcessEvent.ShowCollectionRunner, onShowCollectionRunner)
         .removeListener(MainProcessEvent.ShowCollectionSettings, onShowCollectionSettings)
+        .removeListener(MainProcessEvent.ShowCollectionExport, onShowCollectionExport)
         .removeListener(MainProcessEvent.ShowAppSettings, onShowAppSettings)
         .removeListener(MainProcessEvent.ShowHistory, onShowHistory)
         .removeListener(MainProcessEvent.HistoryChanged, onHistoryChanged)
@@ -138,6 +145,8 @@ export const App = () => {
               isOpen={isCollectionSettingsOpen}
               onClose={closeCollectionSettings}
             />
+            {/* mounted only while open, so it starts empty every time */}
+            {isCollectionExportOpen && <CollectionExport onClose={closeCollectionExport} />}
             <FolderSettingsModal folderId={folderSettingsId} onClose={closeFolderSettings} />
             <CommandPalette open={isCommandPaletteOpen} onClose={closeCommandPalette} />
             <AppSettingsModal isOpen={isAppSettingsOpen} onClose={closeAppSettings} />

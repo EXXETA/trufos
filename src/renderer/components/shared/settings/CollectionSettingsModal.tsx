@@ -6,7 +6,6 @@ import {
 } from '@/components/shared/settings/VariableTab/VariableEditor';
 import { EnvironmentEditor } from '@/components/shared/settings/EnvironmentTab/EnvironmentEditor';
 import { CertificateEditor } from '@/components/shared/settings/TlsTab/CertificateEditor';
-import { ExportEditor } from '@/components/shared/settings/ExportTab/ExportEditor';
 import { AuthorizationEditor } from '@/components/shared/settings/AuthorizationTab/AuthorizationEditor';
 import { HeaderEditor } from '@/components/shared/headers/HeaderEditor';
 import { Button } from '@/components/ui/button';
@@ -188,7 +187,6 @@ export const CollectionSettingsModal = ({ isOpen, onClose }: CollectionSettingsM
             />
           ),
         },
-        { value: 'export', label: 'Export', content: <ExportEditor /> },
       ]}
       footer={
         <>

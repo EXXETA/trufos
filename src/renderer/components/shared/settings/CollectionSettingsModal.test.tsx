@@ -44,9 +44,6 @@ vi.mock('@/components/shared/settings/EnvironmentTab/EnvironmentEditor', () => (
 vi.mock('@/components/shared/settings/TlsTab/CertificateEditor', () => ({
   CertificateEditor: () => null,
 }));
-vi.mock('@/components/shared/settings/ExportTab/ExportEditor', () => ({
-  ExportEditor: () => null,
-}));
 vi.mock('@/components/shared/settings/AuthorizationTab/AuthorizationEditor', () => ({
   AuthorizationEditor: ({
     onAuthChange,
@@ -62,6 +59,12 @@ describe('CollectionSettingsModal', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('has no Export tab', () => {
+    render(<CollectionSettingsModal isOpen={true} onClose={onClose} />);
+
+    expect(screen.queryByRole('tab', { name: 'Export' })).toBeNull();
   });
 
   it('calls onClose when Cancel is clicked', async () => {

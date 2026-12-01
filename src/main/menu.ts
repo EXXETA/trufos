@@ -82,6 +82,11 @@ export class MenuBuilder {
         label: 'Reload from Disk',
         click: () => sendToRenderer(this.mainWindow.webContents, MainProcessEvent.ReloadCollection),
       },
+      {
+        label: 'Export Collection…',
+        click: () =>
+          sendToRenderer(this.mainWindow.webContents, MainProcessEvent.ShowCollectionExport),
+      },
       { type: 'separator' },
       {
         // CmdOrCtrl+, stays reserved for the general app settings.

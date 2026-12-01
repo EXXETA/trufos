@@ -2,7 +2,7 @@
   "$schema": "../../src/shim/plugin/plugin-manifest.schema.json",
   "id": "bruno",
   "name": "Bruno",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Imports and exports Bruno collections.",
   "engine": "^2.0.0",
   "permissions": ["fs:pick", "collection:read", "bodies:read", "secrets"],

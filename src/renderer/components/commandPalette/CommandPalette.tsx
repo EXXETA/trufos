@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Download,
   EraserIcon,
   FolderPlusIcon,
   Plus,
@@ -111,7 +112,8 @@ export const CommandPalette = ({ open, onClose }: CommandPaletteProps) => {
   const environments = collection.environments;
   const selectedEnvironment = useCollectionStore((s) => s.selectedEnvironmentKey);
 
-  const { openCollectionSettings, openAppSettings, requestCreateItem } = useViewActions();
+  const { openCollectionSettings, openCollectionExport, openAppSettings, requestCreateItem } =
+    useViewActions();
 
   // Reset state when opened
   useEffect(() => {
@@ -246,6 +248,13 @@ export const CommandPalette = ({ open, onClose }: CommandPaletteProps) => {
       icon: SquareMousePointer,
       label: 'Switch environment',
       onSelect: () => setActiveTab('environments'),
+    },
+    {
+      value: 'export collection',
+      section: 'Collection',
+      icon: Download,
+      label: 'Export collection',
+      onSelect: () => runAndClose(openCollectionExport),
     },
     {
       value: 'collection settings',

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedExporter } from 'shim/plugin';
 import { usePluginStore } from '@/state/pluginStore';
-import { ExportEditor } from './ExportEditor';
+import { CollectionExport } from './CollectionExport';
 
 const eventService = vi.hoisted(() => ({
   showSaveDialog: vi.fn(),
@@ -13,11 +13,15 @@ const eventService = vi.hoisted(() => ({
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn() }));
 
+const showError = vi.hoisted(() => vi.fn());
+
 vi.mock('@/services/event/renderer-event-service', () => ({
   RendererEventService: { instance: eventService },
 }));
 
 vi.mock('@/components/ui/sonner', () => ({ toast }));
+
+vi.mock('@/error/errorHandler', () => ({ showError }));
 
 vi.mock('@/state/collectionStore', () => ({
   useCollectionStore: (
@@ -38,28 +42,51 @@ function exporter(overrides: Partial<IndexedExporter> = {}): IndexedExporter {
   };
 }
 
+const bruno = exporter({
+  id: 'bruno.collection',
+  pluginId: 'bruno',
+  name: 'Bruno',
+  target: 'directory',
+  extensions: [],
+});
+
 /** Puts the given exporters of plugins into the plugin store. */
 function receiveExporters(...exporters: IndexedExporter[]) {
   usePluginStore.getState().receive({ plugins: [], contributions: { importers: [], exporters } });
 }
 
 async function selectFormat(name: string) {
-  await userEvent.click(screen.getByRole('combobox', { name: 'Format' }));
-  await userEvent.click(await screen.findByRole('option', { name }));
+  await userEvent.click(screen.getByRole('tab', { name }));
 }
 
-describe('ExportEditor', () => {
+/** Picks the target of the shown exporter through the mocked save or open dialog. */
+async function pickTarget() {
+  await userEvent.click(
+    screen.getByRole('button', { name: /Select (file|directory) to export to/ })
+  );
+}
+
+function exportButton(name: string): HTMLElement {
+  return screen.getByRole('button', { name: `Export as ${name}` });
+}
+
+describe('CollectionExport', () => {
+  const onClose = vi.fn();
+
   beforeEach(() => {
+    vi.clearAllMocks();
     receiveExporters();
     eventService.exportCollection.mockResolvedValue({ warnings: [] });
     eventService.showSaveDialog.mockResolvedValue({ canceled: false, filePath: '/out' });
+    eventService.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/bruno'] });
   });
 
-  it('exports a password-protected ZIP archive by default', async () => {
-    render(<ExportEditor />);
+  it('exports a password-protected ZIP archive by default and closes', async () => {
+    render(<CollectionExport onClose={onClose} />);
 
     await userEvent.type(screen.getByLabelText('Password (optional)'), 'pw');
-    await userEvent.click(screen.getByRole('button', { name: 'Export as ZIP…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('ZIP'));
 
     expect(eventService.showSaveDialog).toHaveBeenCalledWith({
       defaultPath: 'my-api.zip',
@@ -70,6 +97,15 @@ describe('ExportEditor', () => {
       settings: { password: 'pw' },
     });
     expect(toast.success).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('disables the export until a target is picked', async () => {
+    render(<CollectionExport onClose={onClose} />);
+
+    expect(exportButton('ZIP')).toHaveProperty('disabled', true);
+    await pickTarget();
+    expect(exportButton('ZIP')).toHaveProperty('disabled', false);
   });
 
   it('renders the options an exporter of a plugin declares', async () => {
@@ -81,14 +117,15 @@ describe('ExportEditor', () => {
         ],
       })
     );
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
     await selectFormat('Postman');
     expect(screen.queryByLabelText('Password (optional)')).toBeNull();
     expect(screen.getByText('Where it goes')).toBeTruthy();
     await userEvent.type(screen.getByLabelText('Workspace'), 'team');
     await userEvent.click(screen.getByLabelText(/Include secrets/));
-    await userEvent.click(screen.getByRole('button', { name: 'Export as Postman…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('Postman'));
 
     expect(eventService.showSaveDialog).toHaveBeenCalledWith({
       defaultPath: 'my-api.json',
@@ -107,7 +144,7 @@ describe('ExportEditor', () => {
     receiveExporters(
       exporter({ options: [{ id: 'password', type: 'secret', label: 'Password' }] })
     );
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
     await userEvent.type(screen.getByLabelText('Password (optional)'), 'pw');
     await selectFormat('Postman');
@@ -115,16 +152,29 @@ describe('ExportEditor', () => {
     expect(screen.getByLabelText('Password')).toHaveProperty('value', '');
   });
 
+  it('does not take the target of one exporter over to another', async () => {
+    receiveExporters(bruno);
+    render(<CollectionExport onClose={onClose} />);
+
+    await pickTarget();
+    await selectFormat('Bruno');
+
+    expect(screen.getByRole('button', { name: /Select directory to export to/ })).toBeTruthy();
+    expect(exportButton('Bruno')).toHaveProperty('disabled', true);
+  });
+
   it('does not send the settings of a plugin that was disabled meanwhile to ZIP', async () => {
     receiveExporters(
       exporter({ options: [{ id: 'password', type: 'secret', label: 'Password' }] })
     );
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
     await selectFormat('Postman');
     await userEvent.type(screen.getByLabelText('Password'), 'plugin-secret');
+    await pickTarget();
     act(() => receiveExporters());
-    await userEvent.click(screen.getByRole('button', { name: 'Export as ZIP…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('ZIP'));
 
     expect(eventService.exportCollection).toHaveBeenCalledWith('/collection', '/out', 'Zip', {
       includeSecrets: false,
@@ -135,11 +185,12 @@ describe('ExportEditor', () => {
   it('keeps the export running when the exporter falls back to ZIP', async () => {
     receiveExporters(exporter());
     eventService.exportCollection.mockReturnValue(new Promise(() => {}));
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
     await selectFormat('Postman');
-    await userEvent.click(screen.getByRole('button', { name: 'Export as Postman…' }));
-    expect(screen.getByRole('combobox', { name: 'Format' })).toHaveProperty('disabled', true);
+    await pickTarget();
+    await userEvent.click(exportButton('Postman'));
+    expect(screen.getByRole('tab', { name: 'Postman' })).toHaveProperty('disabled', true);
     act(() => receiveExporters());
 
     expect(screen.getByRole('button', { name: 'Exporting…' })).toHaveProperty('disabled', true);
@@ -147,20 +198,15 @@ describe('ExportEditor', () => {
   });
 
   it('asks a directory exporter for a directory', async () => {
-    receiveExporters(
-      exporter({ id: 'bruno.collection', pluginId: 'bruno', name: 'Bruno', target: 'directory' })
-    );
-    eventService.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/bruno'] });
-    render(<ExportEditor />);
+    receiveExporters(bruno);
+    render(<CollectionExport onClose={onClose} />);
 
     await selectFormat('Bruno');
-    await userEvent.click(screen.getByRole('button', { name: 'Export as Bruno…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('Bruno'));
 
     expect(eventService.showOpenDialog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        defaultPath: '.',
-        properties: ['openDirectory', 'createDirectory'],
-      })
+      expect.objectContaining({ properties: ['openDirectory', 'createDirectory'] })
     );
     expect(eventService.exportCollection).toHaveBeenCalledWith(
       '/collection',
@@ -172,14 +218,15 @@ describe('ExportEditor', () => {
 
   it('does not offer secrets to an exporter that cannot export them', async () => {
     receiveExporters(exporter({ canExportSecrets: false }));
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
     await userEvent.click(screen.getByLabelText(/Include secrets/));
     await selectFormat('Postman');
 
     expect(screen.getByRole('checkbox')).toHaveProperty('disabled', true);
     expect(screen.getByText('The Postman exporter cannot export secrets.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Export as Postman…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('Postman'));
     expect(eventService.exportCollection).toHaveBeenCalledWith(
       '/collection',
       '/out',
@@ -188,24 +235,50 @@ describe('ExportEditor', () => {
     );
   });
 
-  it('shows the warnings of the export', async () => {
+  it('closes after an export with warnings', async () => {
     eventService.exportCollection.mockResolvedValue({
       warnings: [{ message: 'Not supported', itemName: 'request' }],
     });
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Export as ZIP…' }));
+    await pickTarget();
+    await userEvent.click(exportButton('ZIP'));
 
     expect(toast.warning).toHaveBeenCalledWith('Export incomplete', expect.anything());
     expect(toast.success).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
-  it('does not export if the user cancels the dialog', async () => {
+  it('stays open if the export fails', async () => {
+    eventService.exportCollection.mockRejectedValue(new Error('disk full'));
+    render(<CollectionExport onClose={onClose} />);
+
+    await pickTarget();
+    await userEvent.click(exportButton('ZIP'));
+
+    expect(showError).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(exportButton('ZIP')).toHaveProperty('disabled', false);
+  });
+
+  it('cannot be closed while exporting', async () => {
+    eventService.exportCollection.mockReturnValue(new Promise(() => {}));
+    render(<CollectionExport onClose={onClose} />);
+
+    await pickTarget();
+    await userEvent.click(exportButton('ZIP'));
+    await userEvent.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog without a target if picking is canceled', async () => {
     eventService.showSaveDialog.mockResolvedValue({ canceled: true });
-    render(<ExportEditor />);
+    render(<CollectionExport onClose={onClose} />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Export as ZIP…' }));
+    await pickTarget();
 
+    expect(exportButton('ZIP')).toHaveProperty('disabled', true);
     expect(eventService.exportCollection).not.toHaveBeenCalled();
   });
 });

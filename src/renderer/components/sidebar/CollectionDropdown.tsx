@@ -22,7 +22,7 @@ const eventService = RendererEventService.instance;
 
 export default function CollectionDropdown() {
   const { changeCollection } = useCollectionActions();
-  const { openCollectionRunner } = useViewActions();
+  const { openCollectionRunner, openCollectionExport } = useViewActions();
   const collection = useCollectionStore((state) => state.collection);
   const [collections, setCollections] = useState<CollectionBase[]>([]);
   const [showImport, setShowImport] = useState(false);
@@ -68,6 +68,10 @@ export default function CollectionDropdown() {
               <span>Import Collection</span>
             </DropdownMenuItem>
 
+            <DropdownMenuItem onClick={openCollectionExport} className={'px-4 py-3'}>
+              <span>Export Collection</span>
+            </DropdownMenuItem>
+
             <DropdownMenuItem onClick={openCollectionRunner} className={'px-4 py-3'}>
               <span>Run Collection</span>
             </DropdownMenuItem>
@@ -76,7 +80,7 @@ export default function CollectionDropdown() {
           <DropdownMenuSeparator />
         </div>
 
-        <div className="tabs-scrollbar max-h-[calc(75vh-102px)] overflow-y-auto">
+        <div className="tabs-scrollbar max-h-[calc(75vh-136px)] overflow-y-auto">
           <DropdownMenuGroup>
             {collections.map(({ title, dirPath }, i) => (
               <DropdownMenuItem
