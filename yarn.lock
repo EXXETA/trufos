@@ -7298,7 +7298,7 @@ __metadata:
     vite: "npm:^8.3.8"
     vitest: "npm:^5.1.0"
     winston: "npm:^3.19.0"
-    xml-formatter: "npm:^3.7.0"
+    xml-formatter: "npm:^3.7.1"
     zod: "npm:^4.6.7"
     zustand: "npm:^5.1.0"
   languageName: unknown
@@ -7878,12 +7878,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"xml-formatter@npm:^3.7.0":
-  version: 3.7.0
-  resolution: "xml-formatter@npm:3.7.0"
+"xml-formatter@npm:^3.7.1":
+  version: 3.7.1
+  resolution: "xml-formatter@npm:3.7.1"
   dependencies:
     xml-parser-xo: "npm:^4.1.5"
-  checksum: 10c0/9558493c1146d02476b5ca562d8116d56e8aa029c10c943eb8393feccd3da8c6f770274db6fa4bedfd06bc26bcfdfed82f90e2f8f8f3d9e9c5f0fb9b1bb07a0e
+  checksum: 10c0/a6123a525a573d7b638a4bfa15109cca51b69daddf22eabea59f12ff54da4bf57722892c10221befcdc509f1667ef464deb8788a742f15b7664a72e5a0cfd56f
   languageName: node
   linkType: hard
 
