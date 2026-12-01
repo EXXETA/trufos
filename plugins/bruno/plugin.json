@@ -2,11 +2,12 @@
   "$schema": "../../src/shim/plugin/plugin-manifest.schema.json",
   "id": "bruno",
   "name": "Bruno",
-  "version": "1.0.0",
-  "description": "Imports Bruno collections.",
+  "version": "1.1.0",
+  "description": "Imports and exports Bruno collections.",
   "engine": "^2.0.0",
-  "permissions": ["fs:pick"],
+  "permissions": ["fs:pick", "collection:read", "bodies:read", "secrets"],
   "contributes": {
-    "importers": [{ "id": "collection", "name": "Bruno", "source": "directory" }]
+    "importers": [{ "id": "collection", "name": "Bruno", "source": "directory" }],
+    "exporters": [{ "id": "collection", "name": "Bruno", "target": "directory" }]
   }
 }

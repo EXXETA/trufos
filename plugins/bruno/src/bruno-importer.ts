@@ -264,10 +264,11 @@ class BrunoImport {
     }
 
     const parsedUrl = parseUrl(http.url ?? '');
-    const extraQueryParams = params
+    const queryParams = params
       .filter((p) => p.type === 'query')
       .map((p) => ({ key: p.name, value: p.value, isActive: p.enabled }));
-    parsedUrl.query = [...parsedUrl.query, ...extraQueryParams];
+    // Bruno keeps the query of the URL in params:query as well, together with the disabled ones
+    if (queryParams.length > 0) parsedUrl.query = queryParams;
 
     const trufosRequest: TrufosRequest = {
       id: crypto.randomUUID(),

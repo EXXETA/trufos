@@ -1,13 +1,13 @@
 import type { IndexedExporter, QualifiedId } from './plugin/contributions';
 
-/** What the Export tab shows of an exporter, without its ID. */
+/** What the export dialog shows of an exporter, without its ID. */
 type ExporterDescription = Omit<IndexedExporter, 'id' | 'pluginId'>;
 
 /** The option of the ZIP export that encrypts the archive with AES-256. */
 export const ZIP_PASSWORD_OPTION = 'password';
 
 /**
- * The exporters of the app itself, described like the exporters of plugins, so the Export tab
+ * The exporters of the app itself, described like the exporters of plugins, so the export dialog
  * renders all of them the same way. The main process registers their implementations by
  * {@link BuiltInExportStrategy}.
  */
@@ -36,7 +36,7 @@ export type BuiltInExportStrategy = (typeof BUILT_IN_EXPORTERS)[number]['id'];
 /** A built-in exporter, or the {@link QualifiedId} of an exporter contributed by a plugin. */
 export type ExportStrategy = BuiltInExportStrategy | QualifiedId;
 
-/** An exporter the user can choose in the Export tab: a built-in one or one of a plugin. */
+/** An exporter the user can choose in the export dialog: a built-in one or one of a plugin. */
 export type ExporterInfo = ExporterDescription & { id: ExportStrategy };
 
 /**

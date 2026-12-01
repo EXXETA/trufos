@@ -1,18 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useStateResettable } from '@/util/react-util';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { useCollectionActions } from '@/state/collectionStore';
 import { Plus } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
 import { FilePicker } from '@/components/ui/file-picker';
 import { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { FolderPlusIcon, FolderSearchIcon } from '@/components/icons';
@@ -20,6 +12,8 @@ import type { IndexedImporter, QualifiedId } from 'shim/plugin';
 import { selectPluginContributions, usePluginStore } from '@/state/pluginStore';
 import { showError } from '@/error/errorHandler';
 import { showWarningsToast } from '@/components/shared/WarningsToast';
+import { FlowSeparator } from '@/components/shared/FlowSeparator';
+import { describeFileTypes, ImportExportDialog } from '@/components/shared/ImportExportDialog';
 
 const eventService = RendererEventService.instance;
 
@@ -60,12 +54,7 @@ const ImportTarget: React.FC<ImportTargetProps> = ({
 }) => {
   return (
     <>
-      {/* Flow separator */}
-      <div className="flex items-center justify-center">
-        <div className="bg-separator h-px flex-1" />
-        <div className="border-t-separator mx-5 h-0 w-0 border-x-[6px] border-t-8 border-x-transparent" />
-        <div className="bg-separator h-px flex-1" />
-      </div>
+      <FlowSeparator />
       <FilePicker
         title="Select directory for new collection"
         description="This is where the imported collection will be placed"
@@ -73,15 +62,13 @@ const ImportTarget: React.FC<ImportTargetProps> = ({
         icon={<FolderPlusIcon size={36} />}
         onFileSelected={onTargetEntryChange}
         onFileRemoved={() => onTargetEntryChange(undefined)}
-        directoryMode
+        mode={{ type: 'directory' }}
         controlled
       />
       <TitleInput value={title} onChange={onTitleChange} />
     </>
   );
 };
-
-const FILE_TYPE_LIST = new Intl.ListFormat('en', { type: 'disjunction' });
 
 interface ImportSourceProps {
   importer: IndexedImporter;
@@ -96,7 +83,7 @@ const ImportSource: React.FC<ImportSourceProps> = ({
   onSrcEntryChange,
 }) => {
   const isDirectory = source === 'directory';
-  const fileTypes = extensions.map((extension) => `.${extension}`);
+  const accept = extensions.map((extension) => `.${extension}`).join(',');
   return (
     <FilePicker
       title={
@@ -107,12 +94,13 @@ const ImportSource: React.FC<ImportSourceProps> = ({
       description={
         isDirectory
           ? `Select the folder containing the ${name} collection`
-          : fileTypes.length > 0
-            ? `${name} exports ${FILE_TYPE_LIST.format(fileTypes)} files`
-            : `Select the file exported by ${name}`
+          : (describeFileTypes(name, extensions) ?? `Select the file exported by ${name}`)
       }
-      accept={!isDirectory && fileTypes.length > 0 ? fileTypes.join(',') : undefined}
-      directoryMode={isDirectory}
+      mode={
+        isDirectory
+          ? { type: 'directory' }
+          : { type: 'open-file', accept: accept === '' ? undefined : accept }
+      }
       entry={srcEntry}
       icon={<FolderSearchIcon size={36} />}
       onFileSelected={onSrcEntryChange}
@@ -122,21 +110,7 @@ const ImportSource: React.FC<ImportSourceProps> = ({
   );
 };
 
-const ImportTabsContent: React.FC<{
-  children: React.ReactNode;
-  tab: ImportTab;
-}> = ({ children, tab }) => {
-  return (
-    <TabsContent value={tab} className="min-h-0 flex-1 overflow-auto rounded-none bg-transparent">
-      <div className="flex flex-col gap-6 pr-2">{children}</div>
-    </TabsContent>
-  );
-};
-
-export const CollectionImport: React.FC<{ onClose?: () => void; open?: boolean }> = ({
-  onClose,
-  open = true,
-}) => {
+export const CollectionImport: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { changeCollection } = useCollectionActions();
   const { importers } = usePluginStore(selectPluginContributions);
 
@@ -146,19 +120,19 @@ export const CollectionImport: React.FC<{ onClose?: () => void; open?: boolean }
   const [title, setTitle, resetTitle] = useStateResettable('');
   const [isImporting, setIsImporting, resetIsImporting] = useStateResettable(false);
 
+  const importer = importers.find(({ id }) => id === strategy);
+
   const canImport =
     srcEntry &&
     (strategy === 'Trufos' || (targetEntry != null && title?.trim() !== '')) &&
     !isImporting;
 
   useEffect(() => {
-    if (open) {
-      resetSrcEntry();
-      resetTargetEntry();
-      resetTitle();
-      resetIsImporting();
-    }
-  }, [open, strategy]);
+    resetSrcEntry();
+    resetTargetEntry();
+    resetTitle();
+    resetIsImporting();
+  }, [strategy]);
 
   const doImport = useCallback(async () => {
     setIsImporting(true);
@@ -186,80 +160,55 @@ export const CollectionImport: React.FC<{ onClose?: () => void; open?: boolean }
 
     const opened = await changeCollection(dirPath);
     setIsImporting(false);
-    if (opened) onClose?.();
+    if (opened) onClose();
   }, [srcEntry, targetEntry, strategy, title, onClose, changeCollection]);
 
-  const dialogFooter = useMemo(() => {
-    return (
-      <DialogFooter className="mt-2 justify-center gap-2 sm:justify-center">
-        <div className="flex w-full justify-center">
-          <Button onClick={doImport} disabled={!canImport} className="gap-2 font-bold">
-            <Plus size={16} />
-            {isImporting
-              ? 'Importing...'
-              : strategy === 'Trufos'
-                ? 'Open Collection'
-                : 'Complete Import'}
-          </Button>
-        </div>
-      </DialogFooter>
-    );
-  }, [strategy, doImport, canImport, isImporting]);
-
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose?.()}>
-      <DialogContent className="flex max-h-[90vh] w-190 max-w-3xl flex-col border-none shadow-none">
-        <DialogHeader>
-          <DialogTitle>Import Collection</DialogTitle>
-        </DialogHeader>
-
-        <Tabs
-          value={strategy}
-          onValueChange={(v) => setStrategy(v as ImportTab)}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <TabsList className="mt-1 mb-2 ml-0.5 overflow-visible">
-            <TabsTrigger value="Trufos">Trufos</TabsTrigger>
-            {importers.map(({ id, name }) => (
-              <TabsTrigger key={id} value={id}>
-                {name}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          <ImportTabsContent tab="Trufos">
-            <FilePicker
-              title="Select directory of the existing collection"
-              description="Select the folder containing the collection.json file"
-              entry={srcEntry}
-              icon={<FolderSearchIcon size={36} />}
-              onFileSelected={setSrcEntry}
-              onFileRemoved={() => setSrcEntry(undefined)}
-              directoryMode
-              controlled
+    <ImportExportDialog
+      title="Import Collection"
+      tabs={[{ id: 'Trufos', name: 'Trufos' }, ...importers]}
+      value={strategy}
+      onValueChange={(value) => setStrategy(value as ImportTab)}
+      tabsDisabled={isImporting}
+      // stays open while importing, so the import can neither run twice nor open a collection
+      // after the dialog was closed
+      onClose={() => !isImporting && onClose()}
+      footer={
+        <Button onClick={doImport} disabled={!canImport} className="gap-2 font-bold">
+          <Plus size={16} />
+          {isImporting
+            ? 'Importing...'
+            : strategy === 'Trufos'
+              ? 'Open Collection'
+              : 'Complete Import'}
+        </Button>
+      }
+    >
+      {strategy === 'Trufos' ? (
+        <FilePicker
+          title="Select directory of the existing collection"
+          description="Select the folder containing the collection.json file"
+          entry={srcEntry}
+          icon={<FolderSearchIcon size={36} />}
+          onFileSelected={setSrcEntry}
+          onFileRemoved={() => setSrcEntry(undefined)}
+          mode={{ type: 'directory' }}
+          controlled
+        />
+      ) : (
+        importer && (
+          <>
+            <ImportSource importer={importer} srcEntry={srcEntry} onSrcEntryChange={setSrcEntry} />
+            <ImportTarget
+              targetEntry={targetEntry}
+              onTargetEntryChange={setTargetEntry}
+              title={title ?? ''}
+              onTitleChange={setTitle}
             />
-          </ImportTabsContent>
-
-          {importers.map((importer) => (
-            <ImportTabsContent key={importer.id} tab={importer.id}>
-              <ImportSource
-                importer={importer}
-                srcEntry={srcEntry}
-                onSrcEntryChange={setSrcEntry}
-              />
-              <ImportTarget
-                targetEntry={targetEntry}
-                onTargetEntryChange={setTargetEntry}
-                title={title ?? ''}
-                onTitleChange={setTitle}
-              />
-            </ImportTabsContent>
-          ))}
-        </Tabs>
-
-        {dialogFooter}
-      </DialogContent>
-    </Dialog>
+          </>
+        )
+      )}
+    </ImportExportDialog>
   );
 };
 

@@ -12,6 +12,8 @@ interface ViewState {
   isCollectionRunnerOpen: boolean;
   /** Whether the collection settings modal is open */
   isCollectionSettingsOpen: boolean;
+  /** Whether the collection export dialog is open */
+  isCollectionExportOpen: boolean;
   /** The folder whose settings modal is open, if any */
   folderSettingsId?: TrufosId;
   /** Whether the command palette is open */
@@ -34,6 +36,8 @@ interface ViewActions {
   closeCollectionRunner(): void;
   openCollectionSettings(): void;
   closeCollectionSettings(): void;
+  openCollectionExport(): void;
+  closeCollectionExport(): void;
   openFolderSettings(id: TrufosId): void;
   closeFolderSettings(): void;
   openCommandPalette(): void;
@@ -52,6 +56,7 @@ export const useViewStore = create<ViewState & ViewActions>()(
   immer((set) => ({
     isCollectionRunnerOpen: false,
     isCollectionSettingsOpen: false,
+    isCollectionExportOpen: false,
     isCommandPaletteOpen: false,
     isAppSettingsOpen: false,
     sidebarView: 'requests',
@@ -78,6 +83,18 @@ export const useViewStore = create<ViewState & ViewActions>()(
     closeCollectionSettings() {
       set((state) => {
         state.isCollectionSettingsOpen = false;
+      });
+    },
+
+    openCollectionExport() {
+      set((state) => {
+        state.isCollectionExportOpen = true;
+      });
+    },
+
+    closeCollectionExport() {
+      set((state) => {
+        state.isCollectionExportOpen = false;
       });
     },
 
@@ -134,6 +151,7 @@ export const useViewStore = create<ViewState & ViewActions>()(
 
 export const selectIsCollectionRunnerOpen = (state: ViewState) => state.isCollectionRunnerOpen;
 export const selectIsCollectionSettingsOpen = (state: ViewState) => state.isCollectionSettingsOpen;
+export const selectIsCollectionExportOpen = (state: ViewState) => state.isCollectionExportOpen;
 export const selectFolderSettingsId = (state: ViewState) => state.folderSettingsId;
 export const selectIsCommandPaletteOpen = (state: ViewState) => state.isCommandPaletteOpen;
 export const selectIsAppSettingsOpen = (state: ViewState) => state.isAppSettingsOpen;

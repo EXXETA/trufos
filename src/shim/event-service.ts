@@ -46,6 +46,8 @@ export enum MainProcessEvent {
   ResponseReceived = 'response-received',
   /** Opens the app settings modal (app menu). */
   ShowAppSettings = 'show-app-settings',
+  /** Opens the collection export dialog (Collection menu). */
+  ShowCollectionExport = 'show-collection-export',
   /** Opens the collection runner view (Collection menu). */
   ShowCollectionRunner = 'show-collection-runner',
   /** Opens the collection settings modal (Collection menu). */
@@ -84,6 +86,7 @@ export interface MainProcessEventPayloads {
   [MainProcessEvent.RequestFilesChanged]: [requestIds: string[]];
   [MainProcessEvent.ResponseReceived]: [requestId: string, response: TrufosResponse];
   [MainProcessEvent.ShowAppSettings]: [];
+  [MainProcessEvent.ShowCollectionExport]: [];
   [MainProcessEvent.ShowCollectionRunner]: [];
   [MainProcessEvent.ShowCollectionSettings]: [];
   [MainProcessEvent.ShowHistory]: [];

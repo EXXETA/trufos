@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FALLBACK_TITLE_DIR_NAME,
   MAX_TITLE_DIR_NAME_LENGTH,
+  sanitizeFileName,
   sanitizeTitle,
   truncate,
   uniqueName,
@@ -71,6 +72,32 @@ describe('sanitizeTitle', () => {
     expect(sanitizeTitle('a'.repeat(MAX_TITLE_DIR_NAME_LENGTH - 1) + ' bc')).toBe(
       'a'.repeat(MAX_TITLE_DIR_NAME_LENGTH - 1)
     );
+  });
+});
+
+describe('sanitizeFileName', () => {
+  it('keeps a valid name as it is', () => {
+    expect(sanitizeFileName('My Report (final).PDF')).toBe('My Report (final).PDF');
+  });
+
+  it('replaces every run of invalid characters with an underscore', () => {
+    expect(sanitizeFileName('a/b: c?')).toBe('a_b_ c_');
+    expect(sanitizeFileName('x<>|*"\\y')).toBe('x_y');
+    expect(sanitizeFileName('tab\there\0')).toBe('tab_here_');
+  });
+
+  it('removes leading dots and trailing dots and spaces', () => {
+    expect(sanitizeFileName('  ..hidden.txt. ')).toBe('hidden.txt');
+  });
+
+  it('prefixes names that Windows reserves for devices', () => {
+    expect(sanitizeFileName('CON')).toBe('_CON');
+    expect(sanitizeFileName('lpt1.txt')).toBe('_lpt1.txt');
+    expect(sanitizeFileName('console')).toBe('console');
+  });
+
+  it('falls back to a name if nothing remains', () => {
+    expect(sanitizeFileName('...')).toBe(FALLBACK_TITLE_DIR_NAME);
   });
 });
 

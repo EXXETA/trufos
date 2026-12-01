@@ -292,9 +292,12 @@ working when the info file version is bumped:
   are left out. Every request carries its `dirPath`.
 - `host.bodies.openRequestBody(request.dirPath)` (`bodies:read`) streams a text body as a
   `ReadableStream<Uint8Array>`, from the body file or the text an older info file carries inline.
-- Secrets, i.e. auth and secret variables, are only in the tree if the plugin asks for them and
-  declares `secrets`. An exporter passes `includeSecrets` on from its options; the Export tab
-  disables the checkbox for an exporter whose plugin cannot read them.
+- Secrets, i.e. auth and the values of secret variables, are only in the tree if the plugin asks
+  for them and declares `secrets`. An exporter passes `includeSecrets` on from its options; the
+  export dialog disables the checkbox for an exporter whose plugin cannot read them. Without them,
+  secret variables keep their name with an empty value and an inherited auth is kept, because
+  neither carries a secret, so a format with secret variables without values (Bruno) can still
+  write them.
 
 Both capabilities are stateless and keyed by directory, not tied to a running export, so other
 contributions can read a collection the same way later. An earlier version handed exporters an
@@ -307,10 +310,10 @@ The `target` of an exporter contribution says whether it writes a `file` (a save
 logged and shown in a toast after the export.
 
 Anything else the user chooses for an export is an option the contribution declares, e.g.
-`{ "id": "token", "type": "secret", "label": "API token" }`. The Export tab renders a field for each
-option and the exporter gets the filled-in values as `settings`, by option ID. The built-in
+`{ "id": "token", "type": "secret", "label": "API token" }`. The export dialog renders a field for
+each option and the exporter gets the filled-in values as `settings`, by option ID. The built-in
 exporters are described the same way in `BUILT_IN_EXPORTERS` (`shim/export.ts`), e.g. the password
-of the ZIP export, so the Export tab treats every exporter alike and knows none of them by name.
+of the ZIP export, so the export dialog treats every exporter alike and knows none of them by name.
 Only the IDs of the settings are logged, because their values may be secret.
 
 ## PluginService

@@ -102,7 +102,7 @@ export const ImporterContribution = z.strictObject({
 export type ImporterContribution = z.infer<typeof ImporterContribution>;
 
 /**
- * An option of an exporter the user fills in before the export, e.g. a password. The Export tab
+ * An option of an exporter the user fills in before the export, e.g. a password. The export dialog
  * renders it, and the exporter gets its value by the option's ID, see `ExportOptions.settings`.
  */
 export const ExportOptionContribution = z.strictObject({

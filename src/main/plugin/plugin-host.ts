@@ -27,7 +27,13 @@ export function createPluginLogger(pluginId: string): PluginLogger {
 
 // Node's functions accept more than the plugin API promises, so they are passed through as they are.
 function createFileSystem(): PluginFileSystem {
-  return { readdir: fs.readdir, stat: fs.stat, readFile: fs.readFile, writeFile: fs.writeFile };
+  return {
+    readdir: fs.readdir,
+    stat: fs.stat,
+    mkdir: fs.mkdir,
+    readFile: fs.readFile,
+    writeFile: fs.writeFile,
+  };
 }
 
 /**

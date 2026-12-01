@@ -45,7 +45,10 @@ describe('readExportedCollection', () => {
     const exported = await readExportedCollection(collection.dirPath, false);
 
     expect(exported.title).toBe(collection.title);
-    expect(exported.variables).toEqual({ plain: { value: 'visible' } });
+    expect(exported.variables).toEqual({
+      plain: { value: 'visible' },
+      token: { value: '', secret: true },
+    });
     const exportedRequest = exported.children.find(({ id }) => id === request.id);
     const folder = exported.children.find(({ type }) => type === 'folder');
     expect(exportedRequest).toMatchObject({ scripts: { 'pre-request': 'trufos.log()' } });
@@ -53,6 +56,26 @@ describe('readExportedCollection', () => {
     expect(exportedRequest).not.toHaveProperty('draft');
     expect(exportedRequest).not.toHaveProperty('getBodyContent');
     expect(folder).toMatchObject({ type: 'folder', children: [{ title: 'nested', scripts: {} }] });
+  });
+
+  it('keeps what carries no secret without the secrets', async () => {
+    const { collection, nested } = await createCollectionWithSecrets();
+    collection.environments = {
+      dev: { variables: { url: { value: 'dev' }, key: { value: 'k3y', secret: true } } },
+    };
+    await persistenceService.saveCollection(collection);
+    nested.auth = { type: AuthorizationType.INHERIT };
+    await persistenceService.saveRequestInfo(nested);
+
+    const exported = await readExportedCollection(collection.dirPath, false);
+
+    expect(exported.environments.dev.variables).toEqual({
+      url: { value: 'dev' },
+      key: { value: '', secret: true },
+    });
+    expect(exported.children.find(({ type }) => type === 'folder')).toMatchObject({
+      children: [{ auth: { type: AuthorizationType.INHERIT } }],
+    });
   });
 
   it('includes the secrets if asked to', async () => {

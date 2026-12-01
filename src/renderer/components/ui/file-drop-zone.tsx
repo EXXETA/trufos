@@ -15,6 +15,22 @@ export interface DroppedEntryInfo {
   mimeType?: string;
 }
 
+/** What the drop zone picks: a file to read, a directory, or a file to write. */
+export type PickMode =
+  | {
+      type: 'open-file';
+      /** Accept attribute forwarded to the file input */
+      accept?: string;
+    }
+  | { type: 'directory' }
+  | {
+      type: 'save';
+      /** The options of the save dialog a click opens. Nothing can be dropped. */
+      options: Electron.SaveDialogOptions;
+    };
+
+const OPEN_FILE: PickMode = { type: 'open-file' };
+
 export interface FileDropZoneProps {
   className?: string;
   /** Callback fired when a file or directory (represented via first contained file) is selected */
@@ -24,10 +40,8 @@ export interface FileDropZoneProps {
   description?: string;
   /** Optional custom icon (component or element) rendered above the title. If not provided, a default Upload icon is shown. Recommended size is 36px */
   icon?: React.ReactNode;
-  /** Accept attribute forwarded to input */
-  accept?: string;
-  /** Allow selecting directories */
-  directoryMode?: boolean;
+  /** What is picked, a file to read by default */
+  mode?: PickMode;
 }
 
 // Chromium (Electron) non-standard File System Entry typings (scoped & renamed to avoid DOM lib clashes)
@@ -56,19 +70,20 @@ export const FileDropZone: React.FC<FileDropZoneProps> = ({
   title,
   description,
   icon,
-  accept,
-  directoryMode = false,
+  mode = OPEN_FILE,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isDirectoryMode = mode.type === 'directory';
+  // a file to write may not exist yet, so nothing can be dropped to pick it
+  const acceptsDrops = !disabled && mode.type !== 'save';
 
   const onDragOver = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
-      if (disabled) return;
-      if (!isDragging) setIsDragging(true);
+      if (acceptsDrops && !isDragging) setIsDragging(true);
     },
-    [isDragging, disabled]
+    [isDragging, acceptsDrops]
   );
 
   const onDragLeave = useCallback((e: React.DragEvent) => {
@@ -78,22 +93,22 @@ export const FileDropZone: React.FC<FileDropZoneProps> = ({
 
   const onSelected = useCallback(
     (file: File | null | undefined, isDirectory: boolean) => {
-      if (!file || disabled || directoryMode !== isDirectory) return;
+      if (!file || disabled || isDirectoryMode !== isDirectory) return;
       onFileSelectedCallback({
         name: file.name,
         path: window.electron.getAbsoluteFilePath(file),
-        mimeType: directoryMode ? undefined : file.type,
-        isDirectory: directoryMode,
+        mimeType: isDirectoryMode ? undefined : file.type,
+        isDirectory: isDirectoryMode,
       });
     },
-    [directoryMode, onFileSelectedCallback]
+    [disabled, isDirectoryMode, onFileSelectedCallback]
   );
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
-      if (disabled) return;
       setIsDragging(false);
+      if (!acceptsDrops) return;
 
       const item = e.dataTransfer.items[0];
       if (item == null || item.kind !== 'file') {
@@ -106,28 +121,38 @@ export const FileDropZone: React.FC<FileDropZoneProps> = ({
       if (entry != null && (entry.isFile || entry.isDirectory))
         onSelected(item.getAsFile(), entry.isDirectory);
     },
-    [disabled, directoryMode]
+    [acceptsDrops, onSelected]
   );
 
   const onClick = useCallback(async () => {
-    if (disabled) {
-      return;
-    } else if (directoryMode) {
-      const result = await eventService.showOpenDialog({
-        message: title,
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      if (!result.canceled && result.filePaths.length > 0) {
-        onFileSelectedCallback({
-          name: result.filePaths[0], // TODO: get base name from backend
-          path: result.filePaths[0],
-          isDirectory: true,
+    if (disabled) return;
+    switch (mode.type) {
+      case 'open-file':
+        inputRef.current?.click();
+        return;
+      case 'directory': {
+        const result = await eventService.showOpenDialog({
+          message: title,
+          properties: ['openDirectory', 'createDirectory'],
         });
+        if (!result.canceled && result.filePaths.length > 0) {
+          onFileSelectedCallback({
+            name: result.filePaths[0], // TODO: get base name from backend
+            path: result.filePaths[0],
+            isDirectory: true,
+          });
+        }
+        return;
       }
-    } else {
-      inputRef.current?.click();
+      case 'save': {
+        const { canceled, filePath } = await eventService.showSaveDialog(mode.options);
+        if (!canceled && filePath) {
+          onFileSelectedCallback({ name: filePath, path: filePath, isDirectory: false });
+        }
+        return;
+      }
     }
-  }, [disabled]);
+  }, [disabled, mode, title, onFileSelectedCallback]);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -155,14 +180,14 @@ export const FileDropZone: React.FC<FileDropZoneProps> = ({
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled || undefined}
     >
-      {icon ?? (directoryMode ? <FolderSearchIcon size={36} /> : <Upload size={36} />)}
-      <span className="text-text-primary inline-flex h-[17px] shrink-0 items-start text-sm leading-[1.2] font-normal whitespace-pre">
-        {title ?? `Drag & drop a ${directoryMode ? 'folder' : 'file'} here`}
+      {icon ?? (isDirectoryMode ? <FolderSearchIcon size={36} /> : <Upload size={36} />)}
+      <span className="text-text-primary inline-flex h-4.25 shrink-0 items-start text-sm leading-[1.2] font-normal whitespace-pre">
+        {title ?? `Drag & drop a ${isDirectoryMode ? 'folder' : 'file'} here`}
       </span>
-      <span className="text-text-secondary inline-flex h-[15px] shrink-0 items-start text-xs leading-[1.2] font-normal whitespace-pre">
+      <span className="text-text-secondary inline-flex h-3.75 shrink-0 items-start text-xs leading-[1.2] font-normal whitespace-pre">
         {description ?? ''}
       </span>
-      {directoryMode ? null : (
+      {mode.type === 'open-file' && (
         <input
           ref={inputRef}
           type="file"
@@ -171,7 +196,7 @@ export const FileDropZone: React.FC<FileDropZoneProps> = ({
             e.preventDefault();
             onSelected(e.target.files?.[0], false);
           }}
-          accept={accept}
+          accept={mode.accept}
         />
       )}
     </div>

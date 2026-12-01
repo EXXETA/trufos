@@ -147,14 +147,14 @@ describe('createPluginHost for exports', () => {
     const collection = await host.collection.read(dirPath, { includeSecrets: true });
 
     expect(collection.title).toBe('my collection');
-    expect(collection.variables).toEqual({});
+    expect(collection.variables).toEqual({ token: { value: '', secret: true } });
   });
 
   it('includes the secrets with "secrets" if asked to', async () => {
     const host = createPluginHost(manifest(['collection:read', 'secrets']));
     const { dirPath } = await createCollection();
 
-    expect((await host.collection.read(dirPath)).variables).toEqual({});
+    expect((await host.collection.read(dirPath)).variables.token?.value).toBe('');
     const collection = await host.collection.read(dirPath, { includeSecrets: true });
     expect(collection.variables.token?.value).toBe('s3cr3t');
   });

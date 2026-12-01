@@ -18,6 +18,7 @@ const selectEnvironmentMock = vi.fn().mockResolvedValue(undefined);
 const sendRequestMock = vi.fn();
 const saveRequestMock = vi.fn();
 const requestCreateItemMock = vi.fn();
+const openCollectionExportMock = vi.fn();
 
 const makeRequest = (id: string, parentId: string, title: string, method: RequestMethod) =>
   makeTestRequest(id, parentId, { title, method });
@@ -59,6 +60,7 @@ vi.mock('@/state/viewStore', () => ({
     openCollectionSettings: vi.fn(),
     openAppSettings: vi.fn(),
     requestCreateItem: requestCreateItemMock,
+    openCollectionExport: openCollectionExportMock,
   }),
 }));
 
@@ -250,6 +252,18 @@ describe('CommandPalette owns Send/Save/New-request hotkeys while open', () => {
     await user.click(screen.getByText('New request'));
 
     expect(requestCreateItemMock).toHaveBeenCalledWith({ type: 'request', parentId: 'col-1' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('clicking "Export collection" in the Actions tab opens the export dialog and closes the palette', async () => {
+    const onClose = vi.fn();
+    render(<CommandPalette open={true} onClose={onClose} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /actions/i }));
+    await user.click(screen.getByText('Export collection'));
+
+    expect(openCollectionExportMock).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
 

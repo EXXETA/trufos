@@ -109,6 +109,10 @@ function extractSecretsFromMap(variables: VariableMap): VariableMap {
  * @param object The Trufos object from which to extract secrets. They will be removed from it.
  * @return A partial Trufos object containing the secrets that were removed.
  */
+export function extractSecrets(
+  object: CollectionInfo
+): Pick<CollectionInfo, 'variables' | 'environments'> & Partial<Pick<CollectionInfo, 'auth'>>;
+export function extractSecrets(object: InfoObject): Partial<InfoObject>;
 export function extractSecrets(object: InfoObject): Partial<InfoObject> {
   switch (object.type) {
     case 'collection':

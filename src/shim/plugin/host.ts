@@ -51,9 +51,10 @@ export interface ExportedFolder extends Omit<Folder, 'children'> {
 }
 
 /**
- * The saved state of a collection: drafts are not part of it. Secrets, i.e. auth and secret
- * variables, are only part of it if they were asked for and the plugin declares the `secrets`
- * permission.
+ * The saved state of a collection: drafts are not part of it. Secrets, i.e. auth and the values of
+ * secret variables, are only part of it if they were asked for and the plugin declares the
+ * `secrets` permission. Without them, secret variables keep their name with an empty value, and an
+ * inherited auth is kept, because it carries no secret.
  */
 export interface ExportedCollection extends Omit<Collection, 'children'> {
   children: ExportedChild[];
@@ -78,7 +79,7 @@ export interface CollectionExporter {
    * Exports the collection at the given directory to the given target path.
    * @param dirPath the directory of the collection, to read it with `host.collection`
    * @param targetPath the file or directory to write the export to, depending on the `target` of
-   * the contribution
+   * the contribution. A directory exists already, the user picked it.
    * @param options what the user chose for the export
    * @param reportWarning receives the problems of this export. Exports can run concurrently, so an
    * exporter keeps nothing about an export in its own state.
@@ -128,6 +129,7 @@ export interface PluginFileSystem {
   readdir(path: string): Promise<string[]>;
   readdir(path: string, options: { withFileTypes: true }): Promise<PluginDirent[]>;
   stat(path: string): Promise<PluginStats>;
+  mkdir(path: string): Promise<void>;
   readFile(path: string, options?: { encoding?: null; signal?: AbortSignal }): Promise<Uint8Array>;
   readFile(
     path: string,
@@ -147,7 +149,7 @@ export interface PluginCollectionReader {
    * to the current version. Every call reads the collection again and returns a new tree.
    * @param dirPath the directory of the collection
    * @param options `includeSecrets` includes the secrets if the plugin declares the `secrets`
-   * permission. Without it, they are left out silently.
+   * permission. Without it, they are left out silently, see {@link ExportedCollection}.
    */
   read(dirPath: string, options?: { includeSecrets?: boolean }): Promise<ExportedCollection>;
 }
