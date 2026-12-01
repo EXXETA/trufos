@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  commentOutScript,
   FALLBACK_TITLE_DIR_NAME,
   MAX_TITLE_DIR_NAME_LENGTH,
   sanitizeFileName,
@@ -141,5 +142,16 @@ describe('truncate', () => {
 
   it('returns an empty string if there is no boundary and nothing fits', () => {
     expect(truncate('', 5, ' ')).toBe('');
+  });
+});
+
+describe('commentOutScript', () => {
+  it('comments out every line after the notice', () => {
+    expect(commentOutScript('const a = 1;\r\n\nlog(a);', 'Notice')).toEqual([
+      '// Notice',
+      '// const a = 1;',
+      '//',
+      '// log(a);',
+    ]);
   });
 });

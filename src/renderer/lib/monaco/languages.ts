@@ -5,7 +5,7 @@
  * languages with the editor live in `./register-languages`.
  */
 
-import { mimeTypeEssence } from '@/lib/body';
+import { mimeTypeEssence, type MimeTypeSyntax, mimeTypeSyntax } from 'shim/mime-type';
 
 export enum Language {
   JSON = 'json',
@@ -20,25 +20,11 @@ const LANGUAGE_TO_MIME_TYPE: Record<Language, string> = {
   [Language.TEXT]: 'text/plain',
 };
 
-// A `Map` avoids the inherited-property trap a plain object has: with an object,
-// `mimeTypeToLanguage('constructor')` would return `Object`, and the content
-// type comes from the server.
-const MIME_TYPE_TO_LANGUAGE = new Map<string, Language>([
-  ['application/json', Language.JSON],
-  ['text/json', Language.JSON],
-  ['application/xml', Language.XML],
-  ['text/xml', Language.XML],
-  ['text/plain', Language.TEXT],
-]);
-
-/** The structured syntax suffix (RFC 6839) turned into a language, e.g. `json` in `application/problem+json`. */
-const SUFFIX_TO_LANGUAGE = new Map<string, Language>([
-  ['json', Language.JSON],
-  ['xml', Language.XML],
-]);
-
-/** Captures the structured syntax suffix (RFC 6839), e.g. `json` in `application/problem+json`. */
-const STRUCTURED_SUFFIX = /^[^\s/]+\/[^\s/]+\+([^\s/+]+)$/;
+/** The language of content with a structured syntax. */
+const SYNTAX_TO_LANGUAGE: Record<MimeTypeSyntax, Language> = {
+  json: Language.JSON,
+  xml: Language.XML,
+};
 
 /**
  * Converts a language value to its canonical MIME type.
@@ -60,12 +46,11 @@ export function languageToMimeType(language: Language): string {
  * @return The corresponding language, or `undefined` when it is not one the editor highlights.
  */
 export function mimeTypeToLanguage(mimeType: string): Language | undefined {
-  const essence = mimeTypeEssence(mimeType);
-  const suffix = STRUCTURED_SUFFIX.exec(essence)?.[1];
-  return (
-    MIME_TYPE_TO_LANGUAGE.get(essence) ??
-    (suffix != null ? SUFFIX_TO_LANGUAGE.get(suffix) : undefined)
-  );
+  const syntax = mimeTypeSyntax(mimeType);
+  if (syntax !== undefined) return SYNTAX_TO_LANGUAGE[syntax];
+  return mimeTypeEssence(mimeType) === LANGUAGE_TO_MIME_TYPE[Language.TEXT]
+    ? Language.TEXT
+    : undefined;
 }
 
 /**

@@ -40,6 +40,7 @@ export class ImportService {
     logger.info(`Importing collection from "${srcFilePath}" using strategy "${strategy}"`);
     const warnings: ImportWarning[] = [];
     const collection = await importer.importCollection(srcFilePath, (warning) => {
+      logger.warn(`Import warning: ${warning.message}`, warning);
       warnings.push(warning);
     });
 

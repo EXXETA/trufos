@@ -1,8 +1,8 @@
 {
   "name": "@trufos/plugin-postman",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Imports Postman v2.1 collections into Trufos.",
+  "description": "Imports and exports Postman v2.1 collections.",
   "license": "GPL-3.0-or-later",
   "dependencies": {
     "postman-collection": "5.3.1",

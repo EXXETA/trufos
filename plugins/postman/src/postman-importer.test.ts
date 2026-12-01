@@ -4,14 +4,19 @@ import path from 'node:path';
 import {
   AuthorizationType,
   type Folder,
+  type ImportWarning,
+  OAuth1Method,
+  OAuth1SignatureMethod,
   OAuth2ClientAuthenticationMethod,
   OAuth2Method,
   OAuth2PKCECodeChallengeMethod,
   type PluginFileSystem,
   type PluginLogger,
+  RequestBodyType,
   type TrufosRequest,
 } from 'shim/plugin';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POSTMAN_SCHEMA_URL } from './postman-format';
 import { PostmanImporter } from './postman-importer';
 
 const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -45,7 +50,33 @@ const createCollection = (auth: unknown) => ({
   ],
 });
 
+/** @returns a collection with one POST request that has the given properties */
+const createRequestCollection = (request: Record<string, unknown>) => ({
+  info: { name: 'Request Test', schema: POSTMAN_SCHEMA_URL },
+  item: [
+    {
+      id: 'request',
+      name: 'request',
+      request: { method: 'POST', url: 'https://example.com', ...request },
+    },
+  ],
+});
+
+/** Writes the collection to a file and imports it. */
+async function importJson(
+  collection: object,
+  reportWarning: (warning: ImportWarning) => void = vi.fn()
+) {
+  const srcFilePath = path.join(tmpdir(), 'postman-import-test.json');
+  await fs.writeFile(srcFilePath, JSON.stringify(collection));
+  return await new PostmanImporter(log, fileSystem).importCollection(srcFilePath, reportWarning);
+}
+
 describe('PostmanImporter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it.each([
     ['is not JSON', 'not json'],
     ['is not an object', '[]'],
@@ -56,7 +87,7 @@ describe('PostmanImporter', () => {
     await fs.writeFile(srcFilePath, content);
 
     await expect(
-      new PostmanImporter(log, fileSystem).importCollection(srcFilePath)
+      new PostmanImporter(log, fileSystem).importCollection(srcFilePath, vi.fn())
     ).rejects.toThrow(/valid Postman collection/i);
   });
 
@@ -66,7 +97,10 @@ describe('PostmanImporter', () => {
     await fs.writeFile(srcFilePath, POSTMAN_COLLECTION);
 
     // Act
-    const collection = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const collection = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
 
     // Assert
     expect(collection.type).toBe('collection');
@@ -155,7 +189,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-basic.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -177,7 +214,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-digest.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -195,7 +235,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-bearer.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -219,7 +262,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-oauth2-cc.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -251,7 +297,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-oauth2-ac.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -287,7 +336,10 @@ describe('PostmanImporter', () => {
     const srcFilePath = path.join(tmpdir(), 'postman-oauth2-pkce.json');
     await fs.writeFile(srcFilePath, JSON.stringify(collection));
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    const result = await new PostmanImporter(log, fileSystem).importCollection(
+      srcFilePath,
+      vi.fn()
+    );
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toEqual({
@@ -306,14 +358,308 @@ describe('PostmanImporter', () => {
     });
   });
 
-  it('imports request without auth', async () => {
-    const collection = createCollection(undefined);
-    const srcFilePath = path.join(tmpdir(), 'postman-no-auth.json');
-    await fs.writeFile(srcFilePath, JSON.stringify(collection));
+  it('lets a request without auth inherit it, as Postman does', async () => {
+    const result = await importJson(createCollection(undefined));
+    const request = result.children[0] as TrufosRequest;
 
-    const result = await new PostmanImporter(log, fileSystem).importCollection(srcFilePath);
+    expect(request.auth).toEqual({ type: AuthorizationType.INHERIT });
+  });
+
+  it('imports a request with noauth without auth', async () => {
+    const reportWarning = vi.fn();
+    const result = await importJson(createCollection({ type: 'noauth' }), reportWarning);
     const request = result.children[0] as TrufosRequest;
 
     expect(request.auth).toBeUndefined();
+    expect(reportWarning).not.toHaveBeenCalled();
+  });
+
+  it('warns about an auth type Trufos does not support', async () => {
+    const reportWarning = vi.fn();
+    const result = await importJson(
+      createCollection({ type: 'apikey', apikey: [{ key: 'key', value: 'X-API-Key' }] }),
+      reportWarning
+    );
+    const request = result.children[0] as TrufosRequest;
+
+    expect(request.auth).toBeUndefined();
+    expect(reportWarning).toHaveBeenCalledExactlyOnceWith({
+      message: expect.stringContaining('"apikey"'),
+      itemName: 'test request',
+      itemType: 'request',
+    });
+  });
+
+  it('warns about an OAuth 2.0 grant type Trufos does not support', async () => {
+    const reportWarning = vi.fn();
+    const result = await importJson(
+      createCollection({ type: 'oauth2', oauth2: [{ key: 'grant_type', value: 'implicit' }] }),
+      reportWarning
+    );
+    const request = result.children[0] as TrufosRequest;
+
+    expect(request.auth).toBeUndefined();
+    expect(reportWarning).toHaveBeenCalledExactlyOnceWith({
+      message: expect.stringContaining('"implicit"'),
+      itemName: 'test request',
+      itemType: 'request',
+    });
+  });
+
+  it('imports oauth1 auth as an existing token', async () => {
+    const result = await importJson(
+      createCollection({
+        type: 'oauth1',
+        oauth1: [
+          { key: 'consumerKey', value: 'consumer-key' },
+          { key: 'consumerSecret', value: 'consumer-secret' },
+          { key: 'token', value: 'token' },
+          { key: 'tokenSecret', value: 'token-secret' },
+          { key: 'signatureMethod', value: 'HMAC-SHA256' },
+          { key: 'realm', value: 'realm' },
+          { key: 'addParamsToHeader', value: true, type: 'boolean' },
+        ],
+      })
+    );
+    const request = result.children[0] as TrufosRequest;
+
+    expect(request.auth).toEqual({
+      type: AuthorizationType.OAUTH1,
+      method: OAuth1Method.EXISTING_TOKEN,
+      consumerKey: 'consumer-key',
+      consumerSecret: 'consumer-secret',
+      token: 'token',
+      tokenSecret: 'token-secret',
+      signatureMethod: OAuth1SignatureMethod.HMAC_SHA256,
+      realm: 'realm',
+    });
+  });
+
+  it('skips oauth1 auth with a signature method Trufos does not support', async () => {
+    const reportWarning = vi.fn();
+    const result = await importJson(
+      createCollection({
+        type: 'oauth1',
+        oauth1: [{ key: 'signatureMethod', value: 'RSA-SHA1' }],
+      }),
+      reportWarning
+    );
+    const request = result.children[0] as TrufosRequest;
+
+    expect(request.auth).toBeUndefined();
+    expect(reportWarning).toHaveBeenCalledExactlyOnceWith({
+      message: expect.stringContaining('"RSA-SHA1"'),
+      itemName: 'test request',
+      itemType: 'request',
+    });
+  });
+
+  it('imports the auth of the collection and its folders', async () => {
+    const bearer = { type: 'bearer', bearer: [{ key: 'token', value: 'collection-token' }] };
+    const basic = {
+      type: 'basic',
+      basic: [
+        { key: 'username', value: 'user' },
+        { key: 'password', value: 'pass' },
+      ],
+    };
+    const result = await importJson({
+      info: { name: 'Auth', schema: POSTMAN_SCHEMA_URL },
+      auth: bearer,
+      item: [
+        { name: 'With auth', auth: basic, item: [] },
+        { name: 'Without auth', item: [] },
+      ],
+    });
+
+    expect(result.auth).toEqual({ type: AuthorizationType.BEARER, token: 'collection-token' });
+    const [withAuth, withoutAuth] = result.children as Folder[];
+    expect(withAuth.auth).toEqual({
+      type: AuthorizationType.BASIC,
+      username: 'user',
+      password: 'pass',
+    });
+    expect(withoutAuth.auth).toBeUndefined();
+  });
+
+  it('warns that a folder with noauth cannot stop inheriting the auth', async () => {
+    const reportWarning = vi.fn();
+    const result = await importJson(
+      {
+        info: { name: 'Auth', schema: POSTMAN_SCHEMA_URL },
+        auth: { type: 'bearer', bearer: [{ key: 'token', value: 'collection-token' }] },
+        item: [{ name: 'Public', auth: { type: 'noauth' }, item: [] }],
+      },
+      reportWarning
+    );
+
+    expect((result.children[0] as Folder).auth).toBeUndefined();
+    expect(reportWarning).toHaveBeenCalledExactlyOnceWith({
+      message: expect.stringContaining('cannot turn off the authorization they inherit'),
+      itemName: 'Public',
+      itemType: 'folder',
+    });
+  });
+
+  it('lets the collection send no auth with noauth', async () => {
+    const result = await importJson({
+      info: { name: 'Auth', schema: POSTMAN_SCHEMA_URL },
+      auth: { type: 'noauth' },
+      item: [],
+    });
+
+    expect(result.auth).toBeUndefined();
+  });
+
+  it('imports the variables of a v2.1 collection with their descriptions', async () => {
+    const result = await importJson({
+      info: { name: 'Variables', schema: POSTMAN_SCHEMA_URL },
+      variable: [
+        { key: 'baseUrl', value: 'https://example.com', type: 'string', description: 'The API' },
+        { key: 'invalid name', value: 'skipped' },
+      ],
+      item: [],
+    });
+
+    expect(result.variables).toEqual({
+      baseUrl: { value: 'https://example.com', description: 'The API' },
+    });
+  });
+
+  it('keeps disabled query parameters', async () => {
+    const result = await importJson(
+      createRequestCollection({
+        url: {
+          raw: 'https://example.com/users?page=1',
+          protocol: 'https',
+          host: ['example', 'com'],
+          path: ['users'],
+          query: [
+            { key: 'page', value: '1' },
+            { key: 'debug', value: null, disabled: true },
+          ],
+        },
+      })
+    );
+    const request = result.children[0] as TrufosRequest;
+
+    expect(request.url).toEqual({
+      base: 'https://example.com/users',
+      query: [
+        { key: 'page', value: '1', isActive: true },
+        { key: 'debug', value: undefined, isActive: false },
+      ],
+    });
+  });
+
+  describe('bodies', () => {
+    it.each([
+      ['json', 'application/json'],
+      ['xml', 'application/xml'],
+      ['html', 'text/html'],
+      ['javascript', 'application/javascript'],
+      ['text', 'text/plain'],
+    ])('takes the MIME type of a raw %s body from its language', async (language, mimeType) => {
+      const result = await importJson(
+        createRequestCollection({ body: { mode: 'raw', raw: 'x', options: { raw: { language } } } })
+      );
+      const request = result.children[0] as TrufosRequest;
+
+      expect(request.body).toEqual({ type: RequestBodyType.TEXT, text: 'x', mimeType });
+    });
+
+    it('prefers the Content-Type header over the language of a raw body', async () => {
+      const result = await importJson(
+        createRequestCollection({
+          header: [{ key: 'Content-Type', value: 'application/vnd.api+json' }],
+          body: { mode: 'raw', raw: '{}', options: { raw: { language: 'json' } } },
+        })
+      );
+      const request = result.children[0] as TrufosRequest;
+
+      expect(request.body).toEqual({
+        type: RequestBodyType.TEXT,
+        text: '{}',
+        mimeType: 'application/vnd.api+json',
+      });
+    });
+
+    it('imports form data', async () => {
+      const reportWarning = vi.fn();
+      const result = await importJson(
+        createRequestCollection({
+          body: {
+            mode: 'formdata',
+            formdata: [
+              { key: 'name', value: 'John', type: 'text' },
+              { key: 'meta', value: '{}', type: 'text', contentType: 'application/json' },
+              { key: 'off', value: 'x', type: 'text', disabled: true },
+              { key: 'avatar', type: 'file', src: '/files/avatar.png', contentType: 'image/png' },
+              { key: 'many', type: 'file', src: ['/files/a.txt', '/files/b.txt'] },
+              { key: 'none', type: 'file', src: null },
+            ],
+          },
+        }),
+        reportWarning
+      );
+      const request = result.children[0] as TrufosRequest;
+
+      expect(request.body).toEqual({
+        type: RequestBodyType.FORM_DATA,
+        fields: [
+          {
+            key: 'name',
+            isActive: true,
+            value: { type: RequestBodyType.TEXT, text: 'John', mimeType: 'text/plain' },
+          },
+          {
+            key: 'meta',
+            isActive: true,
+            value: { type: RequestBodyType.TEXT, text: '{}', mimeType: 'application/json' },
+          },
+          {
+            key: 'off',
+            isActive: false,
+            value: { type: RequestBodyType.TEXT, text: 'x', mimeType: 'text/plain' },
+          },
+          {
+            key: 'avatar',
+            isActive: true,
+            value: {
+              type: RequestBodyType.FILE,
+              filePath: '/files/avatar.png',
+              mimeType: 'image/png',
+            },
+          },
+          {
+            key: 'many',
+            isActive: true,
+            value: { type: RequestBodyType.FILE, filePath: '/files/a.txt' },
+          },
+          { key: 'none', isActive: true, value: { type: RequestBodyType.FILE } },
+        ],
+      });
+      expect(reportWarning).toHaveBeenCalledExactlyOnceWith({
+        message: expect.stringContaining('"many"'),
+        itemName: 'request',
+        itemType: 'request',
+      });
+    });
+
+    it('takes the MIME type of a file body from the Content-Type header', async () => {
+      const result = await importJson(
+        createRequestCollection({
+          header: [{ key: 'Content-Type', value: 'image/png' }],
+          body: { mode: 'file', file: { src: '/files/image.png' } },
+        })
+      );
+      const request = result.children[0] as TrufosRequest;
+
+      expect(request.body).toEqual({
+        type: RequestBodyType.FILE,
+        filePath: '/files/image.png',
+        mimeType: 'image/png',
+      });
+    });
   });
 });

@@ -2,11 +2,12 @@
   "$schema": "../../src/shim/plugin/plugin-manifest.schema.json",
   "id": "postman",
   "name": "Postman",
-  "version": "1.0.0",
-  "description": "Imports Postman v2.1 collections.",
+  "version": "1.1.0",
+  "description": "Imports and exports Postman v2.1 collections.",
   "engine": "^2.0.0",
-  "permissions": ["fs:pick"],
+  "permissions": ["fs:pick", "collection:read", "bodies:read", "secrets"],
   "contributes": {
-    "importers": [{ "id": "collection", "name": "Postman", "extensions": ["json"] }]
+    "importers": [{ "id": "collection", "name": "Postman", "extensions": ["json"] }],
+    "exporters": [{ "id": "collection", "name": "Postman", "extensions": ["json"] }]
   }
 }

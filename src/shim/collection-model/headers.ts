@@ -98,7 +98,10 @@ function getKeys(headers: Pick<SentHeader, 'key'>[]): Set<string> {
 }
 
 /** Returns whether an automatic or inherited header is sent, i.e. neither overridden nor disabled. */
-function isSentDerivedHeader({ isOverridden, isDisabled }: AutomaticHeader | InheritedHeader) {
+export function isSentDerivedHeader({
+  isOverridden,
+  isDisabled,
+}: AutomaticHeader | InheritedHeader): boolean {
   return !isOverridden && !isDisabled;
 }
 
@@ -122,8 +125,22 @@ export function getInheritedHeaders(
   model: Pick<CollectionModel, 'collection' | 'folders'>,
   node: HeaderInheritingNode
 ): InheritedHeader[] {
+  return inheritHeaders(getInheritanceChain(model, node.parentId).toReversed(), node);
+}
+
+/**
+ * Returns the headers a request or folder inherits from the given levels, see
+ * {@link getInheritedHeaders}.
+ * @param chain the collection and the folders above the node, the outermost level first
+ * @param node the inheriting request or folder
+ * @returns the inherited headers, those of the outermost level first
+ */
+export function inheritHeaders(
+  chain: (CollectionInfo | FolderInfo)[],
+  node: Pick<HeaderInheritingNode, 'headers' | 'disabledHeaders'>
+): InheritedHeader[] {
   let inherited: Omit<InheritedHeader, 'isOverridden' | 'isDisabled'>[] = [];
-  for (const source of getInheritanceChain(model, node.parentId).toReversed()) {
+  for (const source of chain) {
     const sent = (source.headers ?? []).filter(isSentHeader);
     const innerKeys = getKeys(sent);
     inherited = inherited

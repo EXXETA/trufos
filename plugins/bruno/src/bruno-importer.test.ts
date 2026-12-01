@@ -329,6 +329,40 @@ auth:oauth2 {
     });
   });
 
+  it('warns about an oauth2 grant type Trufos does not support', async () => {
+    const collectionDir = await createBrunoCollection('Test', {
+      'oauth2-password.bru': `
+meta {
+  name: OAuth2 Password
+  type: http
+  seq: 1
+}
+get {
+  url: https://api.example.com/protected
+  body: none
+  auth: oauth2
+}
+auth:oauth2 {
+  grant_type: password
+  access_token_url: https://auth.example.com/oauth/token
+  username: user
+  password: pass
+}`,
+    });
+
+    const { collection, warnings } = await collectWarnings(collectionDir);
+
+    expect((collection.children[0] as TrufosRequest).auth).toBeUndefined();
+    expect(warnings).toEqual([
+      {
+        message: expect.stringContaining('"password"'),
+        filePath: 'oauth2-password.bru',
+        itemName: 'OAuth2 Password',
+        itemType: 'request',
+      },
+    ]);
+  });
+
   it('imports oauth2 authorization code auth', async () => {
     const collectionDir = await createBrunoCollection('Test', {
       'oauth2-ac.bru': `

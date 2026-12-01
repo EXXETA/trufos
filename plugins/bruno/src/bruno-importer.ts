@@ -33,6 +33,9 @@ import { z } from 'zod';
 
 const DEFAULT_MIME_TYPE = 'text/plain';
 
+/** The item of the collection a warning is about. */
+type WarningItem = Omit<ImportWarning, 'message'>;
+
 /** Maps Bruno body type strings to HTTP MIME types. */
 const BODY_MIME_TYPES: Record<string, string> = {
   json: 'application/json',
@@ -148,7 +151,7 @@ class BrunoImport {
     } catch (error) {
       // environments/ directory may not exist — that's fine
       if (!isErrnoException(error) || error.code !== 'ENOENT') {
-        this.addWarning({
+        this.reportWarning({
           message: `Skipped the environments because their directory could not be read: ${this.toErrorMessage(error)}`,
           filePath: this.relativePath(environmentsDir),
         });
@@ -166,7 +169,7 @@ class BrunoImport {
           environments[envName] = { variables };
         }
       } catch (error) {
-        this.addWarning({
+        this.reportWarning({
           message: `Skipped the environment "${envName}" because it could not be read: ${this.toErrorMessage(error)}`,
           filePath: this.relativePath(filePath),
           itemName: envName,
@@ -206,7 +209,7 @@ class BrunoImport {
             filePath: fullPath,
           });
         } catch (error) {
-          this.addWarning({
+          this.reportWarning({
             message: `Skipped Bruno file because it is not valid Bruno syntax and could not be parsed: ${this.toErrorMessage(error)}`,
             filePath: this.relativePath(fullPath),
             itemName: path.basename(entry.name, '.bru'),
@@ -254,7 +257,7 @@ class BrunoImport {
     if (http == null) {
       const itemName = meta?.name ?? path.basename(filePath, '.bru');
       const itemType = this.getUnsupportedItemType(brunoRequest);
-      this.addWarning({
+      this.reportWarning({
         message: `Skipped Bruno item "${itemName}" because ${this.getUnsupportedItemReason(itemType)}.`,
         filePath: this.relativePath(filePath),
         itemName,
@@ -284,15 +287,14 @@ class BrunoImport {
         isActive: h.enabled,
       })),
       body: this.importBody(http.body, body),
-      auth: this.importAuth(http.auth, auth),
+      auth: this.importAuth(http.auth, auth, {
+        filePath: this.relativePath(filePath),
+        itemName: meta.name,
+        itemType: 'request',
+      }),
     };
 
     parent.children.push(trufosRequest);
-  }
-
-  private addWarning(warning: ImportWarning) {
-    this.reportWarning(warning);
-    this.log.warn(warning.message, warning.filePath);
   }
 
   private getUnsupportedItemType(brunoRequest: BrunoRequest): string {
@@ -385,9 +387,15 @@ class BrunoImport {
     }
   }
 
+  /**
+   * @param authType the auth mode of the request
+   * @param auth the auth blocks of the request
+   * @param item the request, for warnings
+   */
   private importAuth(
     authType: string | undefined,
-    auth: BrunoAuth | undefined
+    auth: BrunoAuth | undefined,
+    item: WarningItem
   ): TrufosRequest['auth'] {
     if (authType === 'inherit') {
       return { type: AuthorizationType.INHERIT };
@@ -411,7 +419,7 @@ class BrunoImport {
     }
 
     if (auth.oauth2 != null) {
-      return this.importOAuth2(auth.oauth2);
+      return this.importOAuth2(auth.oauth2, item);
     }
 
     return;
@@ -426,7 +434,8 @@ class BrunoImport {
   }
 
   private importOAuth2(
-    oauth2: NonNullable<BrunoAuth['oauth2']>
+    oauth2: NonNullable<BrunoAuth['oauth2']>,
+    item: WarningItem
   ): OAuth2AuthorizationInformation | undefined {
     const base: Omit<Oauth2BaseAuthorizationInformation, 'method'> = {
       type: AuthorizationType.OAUTH2,
@@ -461,10 +470,10 @@ class BrunoImport {
           callbackUrl: oauth2.callbackUrl ?? '',
         };
       default:
-        this.log.warn(
-          'Unsupported OAuth2 grant type while importing from Bruno:',
-          oauth2.grantType
-        );
+        this.reportWarning({
+          ...item,
+          message: `The OAuth 2.0 authorization is not imported, because Trufos does not support the grant type "${oauth2.grantType}".`,
+        });
         return;
     }
   }
