@@ -354,7 +354,7 @@ class BrunoExport {
       headers,
       auth,
       body,
-      script: this.toScripts(request, item),
+      script: this.toScripts(request),
     };
     await this.fs.writeFile(filePath, jsonToBruV2(json));
   }
@@ -419,16 +419,12 @@ class BrunoExport {
   }
 
   /** @returns the scripts of the request, commented out, because Bruno scripts use another API */
-  private toScripts(request: ExportedRequest, item: WarningItem): BrunoRequestJson['script'] {
+  private toScripts(request: ExportedRequest): BrunoRequestJson['script'] {
     const script: BrunoRequestJson['script'] = {};
     for (const [type, block] of SCRIPT_BLOCKS) {
       const content = request.scripts[type];
       if (content === undefined || content.trim() === '') continue;
       script[block] = commentOut(content);
-      this.addWarning({
-        ...item,
-        message: `The ${type} script is exported commented out, because Bruno scripts use another API.`,
-      });
     }
     return script;
   }

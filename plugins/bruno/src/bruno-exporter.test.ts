@@ -564,16 +564,7 @@ describe('BrunoExporter', () => {
       ].join('\n'),
       res: expect.stringContaining('// console.log(trufos.response.status);'),
     });
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        itemName: 'Request',
-        message: expect.stringContaining('pre-request'),
-      }),
-      expect.objectContaining({
-        itemName: 'Request',
-        message: expect.stringContaining('post-response'),
-      }),
-    ]);
+    expect(warnings).toEqual([]);
   });
 
   it('warns about what Bruno cannot express', async () => {
