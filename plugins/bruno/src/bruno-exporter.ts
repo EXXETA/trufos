@@ -23,6 +23,7 @@ import {
   AuthorizationType,
   buildUrl,
   type CollectionExporter,
+  commentOutScript,
   DisplayableError,
   type EnvironmentMap,
   type ExportedChild,
@@ -32,6 +33,8 @@ import {
   type ExportOptions,
   type ExportWarning,
   type FormDataBody,
+  mimeTypeEssence,
+  mimeTypeSyntax,
   type OAuth1AuthorizationInformation,
   OAuth1Method,
   type OAuth2AuthorizationInformation,
@@ -102,12 +105,9 @@ function uniqueFileName(title: string, taken: Set<string>, extension = ''): stri
  * @returns the Bruno body mode that fits the MIME type best
  */
 function toTextBodyMode(mimeType: string): TextBodyMode {
-  const essence = mimeType.split(';')[0].trim().toLowerCase();
-  if (essence === 'application/json' || essence.endsWith('+json')) return 'json';
-  if (essence === 'application/xml' || essence === 'text/xml' || essence.endsWith('+xml')) {
-    return 'xml';
-  }
-  if (essence === MODE_CONTENT_TYPES.formUrlEncoded) return 'formUrlEncoded';
+  const syntax = mimeTypeSyntax(mimeType);
+  if (syntax !== undefined) return syntax;
+  if (mimeTypeEssence(mimeType) === MODE_CONTENT_TYPES.formUrlEncoded) return 'formUrlEncoded';
   return 'text';
 }
 
@@ -118,15 +118,6 @@ function toKeyValues(
   return entries
     .filter(({ key }) => key.trim() !== '')
     .map(({ key, value, isActive }) => ({ name: key, value: value ?? '', enabled: isActive }));
-}
-
-/**
- * Comments a script out line by line, so that Bruno shows it without running it.
- * @param script the script of a request
- */
-function commentOut(script: string): string {
-  const lines = script.split(/\r?\n/).map((line) => (line === '' ? '//' : `// ${line}`));
-  return [`// ${SCRIPT_NOTICE}`, ...lines].join('\n');
 }
 
 /**
@@ -212,7 +203,7 @@ class BrunoExport {
   private async writeCollectionBru(collection: ExportedCollection): Promise<void> {
     const item: WarningItem = { itemName: collection.title, itemType: 'collection' };
     if (collection.clientCertificate != null) {
-      this.addWarning({
+      this.reportWarning({
         ...item,
         message:
           'The client certificate is not exported, because Bruno configures client ' +
@@ -234,7 +225,7 @@ class BrunoExport {
     const result: BrunoVariableJson[] = [];
     for (const [name, { value, description, secret }] of Object.entries(variables)) {
       if (secret && !this.includeSecrets) {
-        this.addWarning({
+        this.reportWarning({
           message:
             `The secret collection variable "${name}" is not exported, because Bruno has no ` +
             'secret collection variables. Export the secrets to write it as a plain variable.',
@@ -263,7 +254,7 @@ class BrunoExport {
     for (const name of names) {
       const fileName = uniqueFileName(name, taken, '.bru');
       if (fileName !== `${name}.bru`) {
-        this.addWarning({
+        this.reportWarning({
           message: `The environment "${name}" is exported as "${path.basename(fileName, '.bru')}", because Bruno takes its name from the file name.`,
           itemName: name,
           itemType: 'environment',
@@ -323,7 +314,7 @@ class BrunoExport {
   ): Promise<void> {
     const item: WarningItem = { itemName: request.title, itemType: 'request' };
     if (request.disabledHeaders?.length) {
-      this.addWarning({
+      this.reportWarning({
         ...item,
         message:
           `The disabled automatic and inherited headers (${request.disabledHeaders.join(', ')}) ` +
@@ -424,7 +415,7 @@ class BrunoExport {
     for (const [type, block] of SCRIPT_BLOCKS) {
       const content = request.scripts[type];
       if (content === undefined || content.trim() === '') continue;
-      script[block] = commentOut(content);
+      script[block] = commentOutScript(content, SCRIPT_NOTICE).join('\n');
     }
     return script;
   }
@@ -480,7 +471,7 @@ class BrunoExport {
 
   private toOAuth2(auth: OAuth2AuthorizationInformation, item: WarningItem): BrunoOAuth2Json {
     if (auth.issuerUrl.trim() !== '') {
-      this.addWarning({
+      this.reportWarning({
         ...item,
         message:
           'The issuer URL of the OAuth 2.0 authorization is not exported, because Bruno does not ' +
@@ -507,7 +498,7 @@ class BrunoExport {
       case OAuth2Method.AUTHORIZATION_CODE_PKCE: {
         const pkce = auth.method === OAuth2Method.AUTHORIZATION_CODE_PKCE;
         if (pkce && auth.codeChallengeMethod === OAuth2PKCECodeChallengeMethod.PLAIN) {
-          this.addWarning({
+          this.reportWarning({
             ...item,
             message:
               'The OAuth 2.0 authorization uses the PKCE code challenge method "plain", but ' +
@@ -544,7 +535,7 @@ class BrunoExport {
           callbackUrl: '',
         };
       case OAuth1Method.AUTHORIZATION:
-        this.addWarning({
+        this.reportWarning({
           ...item,
           message:
             'Only the consumer and the callback URL of the OAuth 1.0 authorization are ' +
@@ -553,10 +544,5 @@ class BrunoExport {
         });
         return { ...base, accessToken: '', accessTokenSecret: '', callbackUrl: auth.callbackUrl };
     }
-  }
-
-  private addWarning(warning: ExportWarning): void {
-    this.reportWarning(warning);
-    this.log.warn(warning.message, warning.itemName);
   }
 }

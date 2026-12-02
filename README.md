@@ -34,7 +34,7 @@ Trufos stores your collections as plain JSON files on disk, making them easy to 
 - **Scripting** — pre-request and post-response scripts with access to variables
 - **Collection runner** — send a selection of the requests of a collection in one go
 - **History** — browse previously sent requests with their responses and script logs
-- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections; export collections as ZIP or to Bruno
+- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections; export collections as ZIP, to Postman v2.1, or to Bruno
 - **Plugins** — importers ship as bundled plugins that are managed on the plugins page
 - **MCP server** — let AI agents read, edit, and send the requests of your collection (optional, off by default)
 - **Command palette, hotkeys, and themes** — light and dark mode; the app remembers its window and state across restarts
@@ -94,7 +94,7 @@ Open the collection import view, pick the format (Postman v2.1, Bruno, or OpenAP
 
 ### Exporting Collections
 
-Collections can be exported as a ZIP archive, e.g. to share them with someone who does not use version control, or as a Bruno collection directory. Bruno scripts use another API, so the scripts of a Bruno export are commented out; everything else Bruno cannot express is listed after the export.
+Collections can be exported as a ZIP archive, e.g. to share them with someone who does not use version control, as a Postman v2.1 collection file, or as a Bruno collection directory. Postman and Bruno scripts use another API, so the scripts of these exports are commented out. A Postman collection cannot hold environments, so they are left out of a Postman export. Everything else the other tool cannot express is listed after the export.
 
 ### Environments & Variables
 

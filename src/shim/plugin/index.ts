@@ -8,6 +8,13 @@ export * from '../objects';
 export { DisplayableError } from '../error/DisplayableError';
 // Helpers of the app that plugins need as well. They are part of the API like everything else
 // exported here, so their signatures and behaviour only change with the version of the API.
-export { sanitizeFileName, truncate, uniqueName } from '../string';
+export { commentOutScript, sanitizeFileName, truncate, uniqueName } from '../string';
+export { mimeTypeEssence, type MimeTypeSyntax, mimeTypeSyntax } from '../mime-type';
+export {
+  AutomaticHeaderKey,
+  type InheritedHeader,
+  inheritHeaders,
+  isSentDerivedHeader,
+} from '../collection-model/headers';
 export { isObject } from '../object';
 export { isErrnoException } from '../error/errno';

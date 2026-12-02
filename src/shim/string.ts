@@ -117,3 +117,15 @@ function splitCamelCase(value: string) {
 function stripDiacritics(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '');
 }
+
+/**
+ * Comments a script out line by line, e.g. to export it to a tool whose scripts use another API,
+ * so that the tool shows the script without running it.
+ * @param script the script
+ * @param notice a line that goes in front of the script, e.g. why it is commented out
+ * @returns the lines of the commented out script, the notice first
+ */
+export function commentOutScript(script: string, notice: string): string[] {
+  const lines = script.split(/\r?\n/).map((line) => (line === '' ? '//' : `// ${line}`));
+  return [`// ${notice}`, ...lines];
+}
