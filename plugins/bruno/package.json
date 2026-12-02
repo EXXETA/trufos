@@ -5,7 +5,7 @@
   "description": "Imports and exports Bruno collections.",
   "license": "GPL-3.0-or-later",
   "dependencies": {
-    "@usebruno/lang": "0.41.0",
+    "@usebruno/lang": "0.42.0",
     "zod": "^4.6.7"
   }
 }
