@@ -3508,10 +3508,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@zip.js/zip.js@npm:^2.25.0":
-  version: 2.25.0
-  resolution: "@zip.js/zip.js@npm:2.25.0"
-  checksum: 10c0/4e93bcc20541b4b3badb9834c4f0d87b6e0ecc089a5183e61551e5bca8ae22dd4a53bf72d3aab5a2697d7362529418c2e479a5ef908f3468f32bd38bbfde030c
+"@zip.js/zip.js@npm:^2.25.1":
+  version: 2.25.1
+  resolution: "@zip.js/zip.js@npm:2.25.1"
+  checksum: 10c0/e4a1be7ea533f2fe5767ce8f9500221aa4a558cf600eaebc831e7e2e266f16c3c9330e4280effc7e6c35e8dadf2b5d4f28419217ad885ca6a502a007d3ce8655
   languageName: node
   linkType: hard
 
@@ -7263,7 +7263,7 @@ __metadata:
     "@typescript-eslint/parser": "npm:^8.73.0"
     "@vitejs/plugin-react": "npm:^6.3.0"
     "@vitest/coverage-v8": "npm:^5.1.0"
-    "@zip.js/zip.js": "npm:^2.25.0"
+    "@zip.js/zip.js": "npm:^2.25.1"
     class-variance-authority: "npm:^0.7.1"
     clsx: "npm:^2.1.1"
     cmdk: "npm:^1.1.1"
