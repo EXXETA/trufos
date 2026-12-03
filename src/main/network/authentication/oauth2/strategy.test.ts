@@ -147,6 +147,17 @@ describe('OAuth2AuthStrategy', () => {
       expect(header).toBe('Bearer acquired');
     });
 
+    it('gets the dispatcher for the URL of the token endpoint', async () => {
+      const dispatcher = tokenEndpoint('client_credentials', 'acquired');
+      const getDispatcher = vi.fn(async () => dispatcher);
+
+      await createOAuth2Strategy({ ...clientCredentials }).getAuthHeader(
+        makeAuthRequestContext({ getDispatcher })
+      );
+
+      expect(getDispatcher).toHaveBeenCalledExactlyOnceWith(clientCredentials.tokenUrl);
+    });
+
     it('keeps a displayable error of the dispatcher', async () => {
       const error = new DisplayableError('Cannot read the file', 'Client Certificate Not Readable');
 

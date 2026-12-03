@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockAgent } from 'undici';
 import { DisplayableError } from 'shim/error/DisplayableError';
+import { ProxyMode, type ProxySettings } from 'shim/app-settings';
 import { discoverOAuth2Endpoints } from './discovery';
 
 const ISSUER = 'https://auth.example.com/realms/test';
 const METADATA_PATH = '/realms/test/.well-known/openid-configuration';
 const JSON_HEADERS = { headers: { 'content-type': 'application/json' } };
+const OFF: ProxySettings = { mode: ProxyMode.OFF, noProxy: '' };
 
 describe('discoverOAuth2Endpoints', () => {
   let agent: MockAgent;
@@ -21,7 +23,8 @@ describe('discoverOAuth2Endpoints', () => {
       .intercept({ path: METADATA_PATH })
       .reply(status, JSON.stringify(body), JSON_HEADERS);
 
-  const discover = (issuerUrl = ISSUER) => discoverOAuth2Endpoints(issuerUrl, agent);
+  const discover = (issuerUrl = ISSUER) =>
+    discoverOAuth2Endpoints(issuerUrl, async () => agent, OFF);
 
   const discoverError = async (issuerUrl = ISSUER) => {
     const error: unknown = await discover(issuerUrl).catch((e: unknown) => e);
@@ -88,6 +91,25 @@ describe('discoverOAuth2Endpoints', () => {
     expect(error.description).toContain(ISSUER);
   });
 
+  it('keeps a displayable error of the dispatcher', async () => {
+    const error = new DisplayableError('The proxy has no URL', 'Proxy URL Missing');
+
+    const discovered = discoverOAuth2Endpoints(ISSUER, () => Promise.reject(error), OFF);
+
+    await expect(discovered).rejects.toBe(error);
+  });
+
+  it('gets the dispatcher for the URL of the metadata', async () => {
+    replyWith(200, { issuer: ISSUER, token_endpoint: `${ISSUER}/token` });
+    const getDispatcher = vi.fn(async () => agent);
+
+    await discoverOAuth2Endpoints(ISSUER, getDispatcher, OFF);
+
+    expect(getDispatcher).toHaveBeenCalledExactlyOnceWith(
+      `https://auth.example.com${METADATA_PATH}`
+    );
+  });
+
   it('reports a failed connection', async () => {
     agent
       .get('https://auth.example.com')
@@ -95,6 +117,20 @@ describe('discoverOAuth2Endpoints', () => {
       .replyWithError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
 
     expect((await discoverError()).title).toBe('Connection Refused');
+  });
+
+  it('names the proxy as a possible cause of a failed connection', async () => {
+    agent
+      .get('https://auth.example.com')
+      .intercept({ path: METADATA_PATH })
+      .replyWithError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+    const proxy: ProxySettings = { mode: ProxyMode.MANUAL, url: 'http://proxy:8080', noProxy: '' };
+
+    const error: unknown = await discoverOAuth2Endpoints(ISSUER, async () => agent, proxy).catch(
+      (reason: unknown) => reason
+    );
+
+    expect(error).toMatchObject({ description: expect.stringContaining('"http://proxy:8080"') });
   });
 
   it.each(['not a url', 'ftp://auth.example.com'])('rejects the URL "%s"', async (issuerUrl) => {

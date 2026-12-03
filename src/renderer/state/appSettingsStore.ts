@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { AppSettings, DEFAULT_APP_SETTINGS } from 'shim/app-settings';
+import { AppSettings, DEFAULT_APP_SETTINGS, type ProxySettings } from 'shim/app-settings';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { useActions } from '@/state/helper/util';
 import { showError } from '@/error/errorHandler';
@@ -34,4 +34,6 @@ export const useAppSettingsStore = create<AppSettings & AppSettingsActions>()(
 export const selectThemePreference = (state: AppSettings & AppSettingsActions) => state.theme;
 export const selectVerifyTlsCertificates = (state: AppSettings & AppSettingsActions): boolean =>
   state.verifyTlsCertificates;
+export const selectProxySettings = (state: AppSettings & AppSettingsActions): ProxySettings =>
+  state.proxy;
 export const useAppSettingsActions = () => useAppSettingsStore(useActions());

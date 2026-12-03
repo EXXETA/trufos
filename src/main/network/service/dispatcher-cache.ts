@@ -1,34 +1,41 @@
-import { Agent, Dispatcher } from 'undici';
+import { type buildConnector, type Dispatcher, EnvHttpProxyAgent } from 'undici';
 import fsp from 'node:fs/promises';
 import tls from 'node:tls';
 import type { ClientCertificate } from 'shim/objects/collection';
 import { Cache, type CacheKey } from 'main/util/cache';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import { isErrnoException } from 'shim/error/errno';
+import type { ResolvedProxy } from 'main/network/service/proxy';
 
 /** What the connections of a dispatcher depend on. */
 export interface DispatcherOptions {
   /** Whether the TLS certificates of servers are verified, see the app settings. */
   verifyTlsCertificates: boolean;
+  /** The proxy the requests are sent through. */
+  proxy: ResolvedProxy;
   /** The client certificate of the collection, if any. */
   clientCertificate?: ClientCertificate;
 }
 
-export type AgentFactory = (options: Agent.Options) => Dispatcher;
+export type DispatcherFactory = (options: EnvHttpProxyAgent.Options) => Dispatcher;
 
 /**
- * Keeps the dispatcher requests are sent with, so their connections are reused and the certificate
- * files are not read for every request. Only one collection is open at a time, so there is only one
- * dispatcher: it is replaced and closed once the options or the certificate files change.
+ * Keeps the dispatchers requests are sent with, so their connections are reused and the certificate
+ * files are not read for every request. Only one collection is open at a time, but the system proxy
+ * can send its requests through different proxies, e.g. to internal hosts directly. So a few
+ * dispatchers are kept, and the one built first is closed once there are more.
  */
 export class DispatcherCache {
   private readonly cache = new Cache<Dispatcher>({
-    capacity: 1,
-    // requests that are still sent with the replaced dispatcher finish before it closes
+    capacity: 4,
+    // requests that are still sent with the evicted dispatcher finish before it closes
     dispose: (dispatcher) => dispatcher.close(),
   });
 
-  constructor(private readonly createAgent: AgentFactory = (options) => new Agent(options)) {}
+  constructor(
+    private readonly createDispatcher: DispatcherFactory = (options) =>
+      new EnvHttpProxyAgent(options)
+  ) {}
 
   /**
    * Returns the dispatcher for the given options.
@@ -50,29 +57,51 @@ export class DispatcherCache {
     }
   }
 
+  /**
+   * Builds a dispatcher. Without a proxy, it connects to all servers directly, like an `Agent`, so
+   * there is one kind of dispatcher for all proxy modes.
+   */
   private async build({
     verifyTlsCertificates,
+    proxy,
     clientCertificate,
   }: DispatcherOptions): Promise<Dispatcher> {
-    if (clientCertificate == null) {
-      return this.createAgent({ connect: { rejectUnauthorized: verifyTlsCertificates } });
-    }
-    const { certPath, keyPath, caPath } = clientCertificate;
-    const [cert, key, ca] = await Promise.all([
-      fsp.readFile(certPath),
-      keyPath != null ? fsp.readFile(keyPath) : undefined,
-      caPath != null ? fsp.readFile(caPath) : undefined,
-    ]);
-    return this.createAgent({
-      connect: {
-        rejectUnauthorized: verifyTlsCertificates,
-        cert,
-        key,
-        // a custom CA replaces the default ones, so they are passed as well
-        ca: ca != null ? [...tls.getCACertificates(), ca] : undefined,
-      },
+    const serverTls = await getServerTls(verifyTlsCertificates, clientCertificate);
+    return this.createDispatcher({
+      // always given, as the dispatcher takes missing ones from the environment variables
+      // `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. An empty proxy connects directly.
+      httpProxy: proxy.url ?? '',
+      httpsProxy: proxy.url ?? '',
+      noProxy: proxy.noProxy,
+      // the connections to servers that are not reached through the proxy
+      connect: serverTls,
+      // the connections to servers behind the proxy, which ignores `connect`
+      requestTls: serverTls,
+      // the proxy gets no client certificate, as it is meant for the server
+      proxyTls: { rejectUnauthorized: verifyTlsCertificates },
     });
   }
+}
+
+/** Returns the TLS options of the connections to the servers requests are sent to. */
+async function getServerTls(
+  verifyTlsCertificates: boolean,
+  clientCertificate?: ClientCertificate
+): Promise<buildConnector.BuildOptions> {
+  if (clientCertificate == null) return { rejectUnauthorized: verifyTlsCertificates };
+  const { certPath, keyPath, caPath } = clientCertificate;
+  const [cert, key, ca] = await Promise.all([
+    fsp.readFile(certPath),
+    keyPath != null ? fsp.readFile(keyPath) : undefined,
+    caPath != null ? fsp.readFile(caPath) : undefined,
+  ]);
+  return {
+    rejectUnauthorized: verifyTlsCertificates,
+    cert,
+    key,
+    // a custom CA replaces the default ones, so they are passed as well
+    ca: ca != null ? [...tls.getCACertificates(), ca] : undefined,
+  };
 }
 
 /**
@@ -81,6 +110,7 @@ export class DispatcherCache {
  */
 async function getKey({
   verifyTlsCertificates,
+  proxy,
   clientCertificate,
 }: DispatcherOptions): Promise<CacheKey> {
   const paths = [
@@ -91,5 +121,5 @@ async function getKey({
   const modified = await Promise.all(
     paths.map(async (path) => (path == null ? undefined : (await fsp.stat(path)).mtimeMs))
   );
-  return [verifyTlsCertificates, ...paths, ...modified];
+  return [verifyTlsCertificates, proxy.url, proxy.noProxy, ...paths, ...modified];
 }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import type { OAuth2Endpoints } from 'shim/event-service';
 import { mapRequestError } from 'main/network/service/request-error';
+import type { ProxySettings } from 'shim/app-settings';
 
 const ERROR_TITLE = 'Discovery Failed';
 
@@ -25,21 +26,24 @@ const IssuerMismatch = z.object({
 /**
  * Fetches the endpoints an authorization server publishes through OpenID Connect discovery.
  * @param issuerUrl the issuer URL, without variables
- * @param dispatcher the dispatcher to send the request to the server with
+ * @param getDispatcher returns the dispatcher to send a request to the given URL with
+ * @param proxy the proxy settings, which errors of failed connections name
  * @throws DisplayableError if the endpoints cannot be discovered
  */
 export async function discoverOAuth2Endpoints(
   issuerUrl: string,
-  dispatcher: Dispatcher
+  getDispatcher: (url: string) => Promise<Dispatcher>,
+  proxy: ProxySettings
 ): Promise<OAuth2Endpoints> {
   const server = parseIssuerUrl(issuerUrl);
 
   const configuration = await discovery(server, UNUSED_CLIENT_ID, undefined, undefined, {
     // deprecated only to stand out. Plain HTTP issuers are valid here, e.g. a local Keycloak
     execute: [allowInsecureRequests],
-    [customFetch]: (url, init) => Undici.fetch(url, { ...init, dispatcher }),
+    [customFetch]: async (url, init) =>
+      Undici.fetch(url, { ...init, dispatcher: await getDispatcher(url) }),
   }).catch((error: unknown) => {
-    throw toDisplayableError(error, issuerUrl);
+    throw toDisplayableError(error, issuerUrl, proxy);
   });
 
   const parsed = ServerMetadata.safeParse(configuration.serverMetadata());
@@ -65,8 +69,15 @@ function parseIssuerUrl(issuerUrl: string): URL {
   return url;
 }
 
-function toDisplayableError(error: unknown, issuerUrl: string): DisplayableError {
-  if (!(error instanceof ClientError)) return mapRequestError(error); // e.g. the connection failed
+function toDisplayableError(
+  error: unknown,
+  issuerUrl: string,
+  proxy: ProxySettings
+): DisplayableError {
+  // e.g. the connection failed
+  if (!(error instanceof ClientError)) return mapRequestError(error, proxy);
+  // openid-client wraps what its fetch throws, e.g. if the dispatcher cannot be built
+  if (error.cause instanceof DisplayableError) return error.cause;
 
   const mismatch = IssuerMismatch.safeParse(error.cause);
   if (mismatch.success) {

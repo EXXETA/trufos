@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
 import {
   DEFAULT_MCP_SERVER_PORT,
@@ -20,6 +20,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { SecretInput } from '@/components/ui/secret-input';
 import { toast } from '@/components/ui/sonner';
+import { CommitField, type ParseResult } from '@/components/shared/settings/CommitField';
+import { Field } from '@/components/shared/settings/Field';
 
 const eventService = RendererEventService.instance;
 
@@ -112,16 +114,6 @@ const StatusBadge = ({ status }: { status?: McpServerStatus }) => {
   }
 };
 
-/** A labelled field, laid out like the other forms of the settings: the label above the input. */
-const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
-  <div className="space-y-1">
-    <label htmlFor={id} className="text-sm font-medium">
-      {label}
-    </label>
-    <div className="flex items-center gap-2">{children}</div>
-  </div>
-);
-
 /** A button that copies a value, disabled while the value is not known yet. */
 const CopyButton = ({ value, what }: { value?: string; what: string }) => (
   <Button
@@ -135,37 +127,13 @@ const CopyButton = ({ value, what }: { value?: string; what: string }) => (
   </Button>
 );
 
-/**
- * The port input. A port is only stored once it is valid and the input lost focus. Mount it with
- * the port as key, so it starts over when the port changes elsewhere.
- */
-const PortInput = ({ port, onChange }: { port: number; onChange: (port: number) => void }) => {
-  const [value, setValue] = useState(String(port));
-  const parsed = Number(value);
-  const isValid = Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535;
-
-  const commit = () => {
-    if (isValid && parsed !== port) onChange(parsed);
-  };
-
-  return (
-    <>
-      <Field id="mcp-port" label="Port">
-        <Input
-          id="mcp-port"
-          inputMode="numeric"
-          className="w-28"
-          value={value}
-          placeholder={String(DEFAULT_MCP_SERVER_PORT)}
-          onChange={(event) => setValue(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => event.key === 'Enter' && commit()}
-        />
-      </Field>
-      {!isValid && <Alert variant="danger">The port must be a number from 1 to 65535.</Alert>}
-    </>
-  );
-};
+/** Parses the text of the port input. */
+function parsePort(text: string): ParseResult<number> {
+  const port = Number(text);
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+    ? { value: port }
+    : { error: 'The port must be a number from 1 to 65535.' };
+}
 
 /** The settings of the MCP server agents use to work with the app. */
 export const AppMcpTab = () => {
@@ -202,7 +170,17 @@ export const AppMcpTab = () => {
           <StatusBadge status={status} />
         </div>
         {status?.state === 'error' && <Alert variant="danger">{status.message}</Alert>}
-        <PortInput key={settings.port} port={settings.port} onChange={(port) => update({ port })} />
+        <CommitField
+          id="mcp-port"
+          label="Port"
+          inputMode="numeric"
+          className="w-28"
+          placeholder={String(DEFAULT_MCP_SERVER_PORT)}
+          value={settings.port}
+          format={String}
+          parse={parsePort}
+          onCommit={(port) => update({ port })}
+        />
       </div>
 
       {settings.enabled && (

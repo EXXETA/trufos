@@ -50,6 +50,7 @@ import {
   resolveHeaders,
 } from 'shim/collection-model';
 import { DispatcherCache } from 'main/network/service/dispatcher-cache';
+import { resolveProxy } from 'main/network/service/proxy';
 import { SettingsService } from 'main/persistence/service/settings-service';
 import { discoverOAuth2Endpoints } from 'main/network/authentication/oauth2/discovery';
 import type { OAuth2Endpoints } from 'shim/event-service';
@@ -142,7 +143,11 @@ export class HttpService {
     const model = await collectionState.read((model) => model);
     const url = await this.resolveVariablesInUrl(model, issuerUrl);
     logger.info('Discovering the OAuth2 endpoints of', url);
-    return await discoverOAuth2Endpoints(url, await this.getDispatcher(model));
+    return await discoverOAuth2Endpoints(
+      url,
+      (requestUrl) => this.getDispatcher(model, requestUrl),
+      SettingsService.instance.settings.proxy
+    );
   }
 
   /**
@@ -161,7 +166,7 @@ export class HttpService {
       return await this.doFetchAsync(prepared, recorder, signal);
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw mapRequestError(error);
+      throw mapRequestError(error, SettingsService.instance.settings.proxy);
     }
   }
 
@@ -196,7 +201,7 @@ export class HttpService {
           method: request.method,
           url,
           getChallenges: () => this.fetchChallenges(model, request, url, signal),
-          getDispatcher: () => this.getDispatcher(model),
+          getDispatcher: (requestUrl) => this.getDispatcher(model, requestUrl),
         });
       } catch (e) {
         logger.error('Failed to generate authentication header:', e);
@@ -228,7 +233,7 @@ export class HttpService {
     // measure duration of the request
     const now = getSteadyTimestamp();
     const responseData = await undici.request(url, {
-      dispatcher: await this.getDispatcher(model),
+      dispatcher: await this.getDispatcher(model, url),
       method: request.method,
       headers: sentHeaders,
       body: sentBody,
@@ -304,14 +309,14 @@ export class HttpService {
     let response: Dispatcher.ResponseData;
     try {
       response = await undici.request(url, {
-        dispatcher: await this.getDispatcher(model),
+        dispatcher: await this.getDispatcher(model, url),
         method: request.method,
         headers,
         signal,
       });
       await response.body.dump();
     } catch (error) {
-      throw mapRequestError(error);
+      throw mapRequestError(error, SettingsService.instance.settings.proxy);
     }
     const { statusCode, headers: responseHeaders } = response;
     if (statusCode !== 401) return [];
@@ -349,10 +354,15 @@ export class HttpService {
     }
   }
 
-  /** Returns the dispatcher to send the requests of a collection with. */
-  private async getDispatcher(model: CollectionModel): Promise<Dispatcher> {
+  /**
+   * Returns the dispatcher to send a request of a collection with.
+   * @param url the URL of the request, which the system proxy depends on
+   */
+  private async getDispatcher(model: CollectionModel, url: string): Promise<Dispatcher> {
+    const { verifyTlsCertificates, proxy } = SettingsService.instance.settings;
     return await this.dispatchers.get({
-      verifyTlsCertificates: SettingsService.instance.settings.verifyTlsCertificates,
+      verifyTlsCertificates,
+      proxy: await resolveProxy(proxy, url),
       clientCertificate: model.collection.clientCertificate,
     });
   }
