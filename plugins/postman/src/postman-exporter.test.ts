@@ -15,13 +15,12 @@ import {
   OAuth2PKCECodeChallengeMethod,
   type PluginBodies,
   type PluginCollectionReader,
-  type PluginFileSystem,
-  type PluginLogger,
   RequestBodyType,
   RequestMethod,
   TrufosRequest,
 } from 'shim/plugin';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testFileSystem, testLogger } from '../../plugin.test-helpers';
 import { z } from 'zod';
 import { PostmanExporter } from './postman-exporter';
 import type {
@@ -31,15 +30,6 @@ import type {
   PostmanRequestItem,
 } from './postman-format';
 import { PostmanImporter } from './postman-importer';
-
-const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-const fileSystem: PluginFileSystem = {
-  readdir: fs.readdir,
-  stat: fs.stat,
-  mkdir: fs.mkdir,
-  readFile: fs.readFile,
-  writeFile: fs.writeFile,
-};
 
 let tmp: string;
 beforeAll(async () => {
@@ -113,7 +103,7 @@ function getFolder(
 async function exportCollection(collection: ExportedCollection, includeSecrets = false) {
   const reader: PluginCollectionReader = { read: vi.fn(async () => collection) };
   const warnings: ExportWarning[] = [];
-  await new PostmanExporter(log, fileSystem, reader, bodies).exportCollection(
+  await new PostmanExporter(testLogger, testFileSystem, reader, bodies).exportCollection(
     collection.dirPath,
     targetPath,
     { includeSecrets, settings: {} },
@@ -791,7 +781,7 @@ describe('PostmanExporter', () => {
     collection.auth = { type: AuthorizationType.BEARER, token: 'token' };
 
     await exportCollection(collection, true);
-    const imported = await new PostmanImporter(log, fileSystem).importCollection(
+    const imported = await new PostmanImporter(testLogger, testFileSystem).importCollection(
       targetPath,
       vi.fn()
     );
@@ -837,7 +827,7 @@ describe('PostmanExporter', () => {
     const { collection, request, body } = await readExampleCollection();
 
     const { warnings } = await exportCollection(collection);
-    const imported = await new PostmanImporter(log, fileSystem).importCollection(
+    const imported = await new PostmanImporter(testLogger, testFileSystem).importCollection(
       targetPath,
       vi.fn()
     );

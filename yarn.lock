@@ -2713,6 +2713,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@streamparser/json@npm:0.0.26":
+  version: 0.0.26
+  resolution: "@streamparser/json@npm:0.0.26"
+  checksum: 10c0/b907a2331b4b166c90ecf2088ba59023fa763d1a226f136e142b5140871f6097e1bdb2b6309ad7136c835f052d939c80a36b3de29de7ea6576c00ad09f5d4dcc
+  languageName: node
+  linkType: hard
+
 "@tailwindcss/node@npm:4.3.5":
   version: 4.3.5
   resolution: "@tailwindcss/node@npm:4.3.5"
@@ -2927,6 +2934,15 @@ __metadata:
   resolution: "@trufos/plugin-bruno@workspace:plugins/bruno"
   dependencies:
     "@usebruno/lang": "npm:0.42.0"
+    zod: "npm:^4.6.7"
+  languageName: unknown
+  linkType: soft
+
+"@trufos/plugin-har@workspace:plugins/har":
+  version: 0.0.0-use.local
+  resolution: "@trufos/plugin-har@workspace:plugins/har"
+  dependencies:
+    "@streamparser/json": "npm:0.0.26"
     zod: "npm:^4.6.7"
   languageName: unknown
   linkType: soft

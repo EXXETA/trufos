@@ -7,22 +7,12 @@ import {
   type ImportWarning,
   OAuth2ClientAuthenticationMethod,
   OAuth2Method,
-  type PluginFileSystem,
-  type PluginLogger,
   RequestBodyType,
   type TrufosRequest,
 } from 'shim/plugin';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testFileSystem, testLogger } from '../../plugin.test-helpers';
 import { BrunoImporter } from './bruno-importer';
-
-const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-const fileSystem: PluginFileSystem = {
-  readdir: fs.readdir,
-  stat: fs.stat,
-  mkdir: fs.mkdir,
-  readFile: fs.readFile,
-  writeFile: fs.writeFile,
-};
 
 // the collections the importer reads are written to a directory of their own, removed afterwards
 let tmp: string;
@@ -34,7 +24,7 @@ afterAll(() => fs.rm(tmp, { recursive: true, force: true }));
 /** Imports a collection and returns it with the warnings of the import. */
 async function collectWarnings(srcFilePath: string) {
   const warnings: ImportWarning[] = [];
-  const collection = await new BrunoImporter(log, fileSystem).importCollection(
+  const collection = await new BrunoImporter(testLogger, testFileSystem).importCollection(
     srcFilePath,
     (warning) => warnings.push(warning)
   );
@@ -773,7 +763,7 @@ vars {
       createBrunoCollection('First', { 'first.bru': broken }),
       createBrunoCollection('Second', { 'second.bru': broken }),
     ]);
-    const importer = new BrunoImporter(log, fileSystem);
+    const importer = new BrunoImporter(testLogger, testFileSystem);
     const first: ImportWarning[] = [];
     const second: ImportWarning[] = [];
 

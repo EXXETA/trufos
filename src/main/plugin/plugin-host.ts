@@ -33,6 +33,11 @@ function createFileSystem(): PluginFileSystem {
     mkdir: fs.mkdir,
     readFile: fs.readFile,
     writeFile: fs.writeFile,
+    async openReadStream(path) {
+      // the stream closes the file when it ends or is cancelled
+      const handle = await fs.open(path);
+      return Readable.toWeb(handle.createReadStream());
+    },
   };
 }
 

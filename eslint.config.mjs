@@ -140,11 +140,11 @@ export default [
   // Everything a plugin does outside the app goes through a capability of its host, which it only
   // gets for a permission in its manifest. Node's own modules and the network globals would bypass
   // that by accident, so plugin code may only use what stays inside the process. Tests set up files
-  // and are exempt. A rule's options replace the previous block's, so the plugin API restriction is
-  // repeated here.
+  // and are exempt, as are their shared helpers. A rule's options replace the previous block's, so
+  // the plugin API restriction is repeated here.
   {
     files: ['plugins/**'],
-    ignores: ['plugins/**/*.test.ts', 'plugins/**/*.config.mts'],
+    ignores: ['plugins/**/*.test.ts', 'plugins/**/*.test-helpers.ts', 'plugins/**/*.config.mts'],
     rules: {
       'no-restricted-imports': ['error', pluginImports(NODE_BUILTINS)],
       'no-restricted-globals': [
