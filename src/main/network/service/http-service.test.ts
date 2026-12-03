@@ -20,7 +20,8 @@ import { type CollectionModel, normalizeCollection } from 'shim/collection-model
 import { freeze } from 'immer';
 import { HistoryService } from 'main/history/history-service';
 import { SettingsService } from 'main/persistence/service/settings-service';
-import { DEFAULT_APP_SETTINGS } from 'shim/app-settings';
+import { session } from 'electron';
+import { DEFAULT_APP_SETTINGS, ProxyMode, type ProxySettings } from 'shim/app-settings';
 import { LatestResponseBodies } from 'main/network/service/latest-response-bodies';
 import type { TrufosResponse } from 'shim/objects/response';
 import {
@@ -858,6 +859,7 @@ describe('HttpService', () => {
     // Assert
     expect(dispatchers.get).toHaveBeenCalledWith({
       verifyTlsCertificates: true,
+      proxy: { noProxy: '' },
       clientCertificate,
     });
   });
@@ -888,7 +890,115 @@ describe('HttpService', () => {
     await httpService.fetchAsync(await prepare(request), recorder);
 
     // Assert
-    expect(dispatchers.get).toHaveBeenCalledWith({ verifyTlsCertificates: false });
+    expect(dispatchers.get).toHaveBeenCalledWith({
+      verifyTlsCertificates: false,
+      proxy: { noProxy: '' },
+    });
+  });
+
+  it('fetchAsync() should send the request through the proxy of the app settings', async () => {
+    // Arrange
+    const url = new URL('https://example.com/api/proxied');
+    mockAgent.get(url.origin).intercept({ path: url.pathname }).reply(200, 'OK');
+    const dispatchers = { get: vi.fn(async (): Promise<Dispatcher> => mockAgent) };
+    const httpService = new HttpService(dispatchers);
+    const proxy: ProxySettings = {
+      mode: ProxyMode.MANUAL,
+      url: 'http://proxy.example.com:8080',
+      noProxy: 'localhost',
+    };
+    vi.spyOn(SettingsService.instance, 'settings', 'get').mockReturnValue({
+      ...DEFAULT_APP_SETTINGS,
+      proxy,
+    });
+    const request: TrufosRequest = {
+      id: randomUUID(),
+      parentId: randomUUID(),
+      type: 'request',
+      lastModified: 0,
+      title: 'Proxied Request',
+      url: parseUrl(url.toString()),
+      method: RequestMethod.GET,
+      headers: [],
+      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
+    };
+
+    // Act
+    await httpService.fetchAsync(await prepare(request), recorder);
+
+    // Assert
+    expect(dispatchers.get).toHaveBeenCalledWith({
+      verifyTlsCertificates: true,
+      proxy: { url: 'http://proxy.example.com:8080', noProxy: 'localhost' },
+    });
+  });
+
+  it('fetchAsync() should send the request through the proxy the system uses for its URL', async () => {
+    // Arrange
+    const url = new URL('https://example.com/api/system');
+    mockAgent.get(url.origin).intercept({ path: url.pathname }).reply(200, 'OK');
+    const dispatchers = { get: vi.fn(async (): Promise<Dispatcher> => mockAgent) };
+    const httpService = new HttpService(dispatchers);
+    vi.spyOn(SettingsService.instance, 'settings', 'get').mockReturnValue({
+      ...DEFAULT_APP_SETTINGS,
+      proxy: { mode: ProxyMode.SYSTEM, noProxy: '' },
+    });
+    vi.mocked(session.defaultSession.resolveProxy).mockResolvedValueOnce('PROXY system:3128');
+    const request: TrufosRequest = {
+      id: randomUUID(),
+      parentId: randomUUID(),
+      type: 'request',
+      lastModified: 0,
+      title: 'System Proxy Request',
+      url: parseUrl(url.toString()),
+      method: RequestMethod.GET,
+      headers: [],
+      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
+    };
+
+    // Act
+    await httpService.fetchAsync(await prepare(request), recorder);
+
+    // Assert
+    expect(session.defaultSession.resolveProxy).toHaveBeenCalledWith(url.toString());
+    expect(dispatchers.get).toHaveBeenCalledWith({
+      verifyTlsCertificates: true,
+      proxy: { url: 'http://system:3128', noProxy: '' },
+    });
+  });
+
+  it('fetchAsync() should name the proxy of the app settings if the connection fails', async () => {
+    // Arrange
+    const url = new URL('https://example.com/api/refused');
+    mockAgent
+      .get(url.origin)
+      .intercept({ path: url.pathname })
+      .replyWithError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+    const httpService = new HttpService({ get: async () => mockAgent });
+    vi.spyOn(SettingsService.instance, 'settings', 'get').mockReturnValue({
+      ...DEFAULT_APP_SETTINGS,
+      proxy: { mode: ProxyMode.MANUAL, url: 'http://proxy.example.com:8080', noProxy: '' },
+    });
+    const request: TrufosRequest = {
+      id: randomUUID(),
+      parentId: randomUUID(),
+      type: 'request',
+      lastModified: 0,
+      title: 'Refused Request',
+      url: parseUrl(url.toString()),
+      method: RequestMethod.GET,
+      headers: [],
+      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
+    };
+
+    // Act
+    const sending = httpService.fetchAsync(await prepare(request), recorder);
+
+    // Assert
+    await expect(sending).rejects.toMatchObject({
+      title: 'Connection Refused',
+      description: expect.stringContaining('"http://proxy.example.com:8080"'),
+    });
   });
 
   it('fetchAsync() should answer the Digest challenge of a request sent without its body', async () => {

@@ -19,10 +19,11 @@ export interface AuthRequestContext {
    */
   getChallenges: () => Promise<string[]>;
   /**
-   * Returns the dispatcher the request is sent with, so requests of a strategy to other servers
-   * (OAuth 2.0) use the TLS settings and the client certificate of the collection as well.
+   * Returns the dispatcher to send a request to the given URL with, so requests of a strategy to
+   * other servers (OAuth 2.0) use the TLS settings, the client certificate of the collection and
+   * the proxy as well.
    */
-  getDispatcher: () => Promise<Dispatcher>;
+  getDispatcher: (url: string) => Promise<Dispatcher>;
 }
 
 export default abstract class AuthStrategy<T extends AuthorizationInformation> {

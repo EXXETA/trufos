@@ -98,7 +98,7 @@ export default abstract class OAuth2AuthStrategy<
       clientAuth
     );
 
-    config[customFetch] = async (url, init) => this.fetch(await getDispatcher(), url, init);
+    config[customFetch] = async (url, init) => this.fetch(await getDispatcher(url), url, init);
 
     // done
     return config;

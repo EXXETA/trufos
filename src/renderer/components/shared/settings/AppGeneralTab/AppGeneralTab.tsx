@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { showError } from '@/error/errorHandler';
+import { ProxySettingsSection } from './ProxySettingsSection';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: TrufosTheme.Light, label: 'Light' },
@@ -70,6 +71,8 @@ export const AppGeneralTab = () => {
           fail. Turn this off only for servers you trust.
         </span>
       </div>
+
+      <ProxySettingsSection />
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-(--text-primary)">Logs</span>
