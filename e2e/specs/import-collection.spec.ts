@@ -37,3 +37,28 @@ test('imports a Postman collection and opens it', async ({ trufos }, testInfo) =
   await expect(sidebarItem(window, 'Imported Request')).toBeVisible();
   await expect(window.getByText('Imported Folder')).toBeVisible();
 });
+
+const HAR_FILE = path.resolve(__dirname, '..', 'fixtures', 'data', 'capture.har');
+
+test('imports a HAR file with a folder per host', async ({ trufos }, testInfo) => {
+  const { app, window } = trufos;
+
+  const targetDir = testInfo.outputPath('imported-har');
+  await mkdir(targetDir, { recursive: true });
+  await stubDirectoryPicker(app, targetDir);
+
+  await window.getByRole('button', { name: 'Default Collection' }).click();
+  await window.getByRole('menuitem', { name: 'Import Collection' }).click();
+
+  const dialog = window.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'HAR' }).click();
+  await dialog.locator('input[type="file"]').setInputFiles(HAR_FILE);
+  await dialog.getByRole('button', { name: /Select directory for new collection/ }).click();
+  await dialog.getByPlaceholder('Name of the new collection').fill('Captured Traffic');
+
+  await dialog.getByRole('button', { name: 'Complete Import' }).click();
+
+  await expect(window.getByRole('button', { name: 'Captured Traffic' })).toBeVisible();
+  await window.getByText('api.example.com').click();
+  await expect(sidebarItem(window, 'GET /users')).toBeVisible();
+});

@@ -34,7 +34,7 @@ Trufos stores your collections as plain JSON files on disk, making them easy to 
 - **Scripting** — pre-request and post-response scripts with access to variables
 - **Collection runner** — send a selection of the requests of a collection in one go
 - **History** — browse previously sent requests with their responses and script logs
-- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections; export collections as ZIP, to Postman v2.1, or to Bruno
+- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections and HAR captures; export collections as ZIP, to Postman v2.1, or to Bruno
 - **Plugins** — importers ship as bundled plugins that are managed on the plugins page
 - **MCP server** — let AI agents read, edit, and send the requests of your collection (optional, off by default)
 - **Command palette, hotkeys, and themes** — light and dark mode; the app remembers its window and state across restarts
@@ -90,7 +90,7 @@ On Linux, building the `.deb` needs `fakeroot` and `dpkg`, and building the Flat
 
 ### Importing Collections
 
-Open the collection import view, pick the format (Postman v2.1, Bruno, or OpenAPI 3 / Swagger 2), select the file or directory, and confirm. Trufos converts and saves it under a folder named after the collection title. Each importer is a bundled plugin and can be managed on the plugins page.
+Open the collection import view, pick the format (Postman v2.1, Bruno, OpenAPI 3 / Swagger 2, or HAR), select the file or directory, and confirm. Trufos converts and saves it under a folder named after the collection title. A HAR file, e.g. saved from the network tab of the browser's devtools, becomes one folder per host with a request per captured entry; its responses are not imported. Each importer is a bundled plugin and can be managed on the plugins page.
 
 ### Exporting Collections
 

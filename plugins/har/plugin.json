@@ -1,0 +1,12 @@
+{
+  "$schema": "../../src/shim/plugin/plugin-manifest.schema.json",
+  "id": "har",
+  "name": "HAR",
+  "version": "1.0.0",
+  "description": "Imports HAR files captured by browsers and proxies.",
+  "engine": "^2.0.0",
+  "permissions": ["fs:pick"],
+  "contributes": {
+    "importers": [{ "id": "archive", "name": "HAR", "extensions": ["har"] }]
+  }
+}

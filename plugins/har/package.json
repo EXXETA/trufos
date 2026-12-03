@@ -1,0 +1,11 @@
+{
+  "name": "@trufos/plugin-har",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Imports HAR files captured by browsers and proxies.",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "@streamparser/json": "0.0.26",
+    "zod": "^4.6.7"
+  }
+}

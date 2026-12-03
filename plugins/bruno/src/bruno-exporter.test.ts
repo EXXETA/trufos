@@ -15,23 +15,13 @@ import {
   OAuth2PKCECodeChallengeMethod,
   type PluginBodies,
   type PluginCollectionReader,
-  type PluginFileSystem,
-  type PluginLogger,
   RequestBodyType,
   RequestMethod,
 } from 'shim/plugin';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testFileSystem, testLogger } from '../../plugin.test-helpers';
 import { BrunoExporter } from './bruno-exporter';
 import { BrunoImporter } from './bruno-importer';
-
-const log: PluginLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-const fileSystem: PluginFileSystem = {
-  readdir: fs.readdir,
-  stat: fs.stat,
-  mkdir: fs.mkdir,
-  readFile: fs.readFile,
-  writeFile: fs.writeFile,
-};
 
 // every export is written to an empty directory of its own, like the one the user picks
 let tmp: string;
@@ -100,7 +90,7 @@ function getFolder(title: string, children: ExportedFolder['children']): Exporte
 async function exportCollection(collection: ExportedCollection, includeSecrets = false) {
   const reader: PluginCollectionReader = { read: vi.fn(async () => collection) };
   const warnings: ExportWarning[] = [];
-  await new BrunoExporter(log, fileSystem, reader, bodies).exportCollection(
+  await new BrunoExporter(testLogger, testFileSystem, reader, bodies).exportCollection(
     collection.dirPath,
     targetDir,
     { includeSecrets, settings: {} },
@@ -656,7 +646,10 @@ describe('BrunoExporter', () => {
     collection.environments = { dev: { variables: { baseUrl: { value: 'https://dev' } } } };
 
     await exportCollection(collection);
-    const imported = await new BrunoImporter(log, fileSystem).importCollection(targetDir, vi.fn());
+    const imported = await new BrunoImporter(testLogger, testFileSystem).importCollection(
+      targetDir,
+      vi.fn()
+    );
 
     expect(imported).toMatchObject({
       title: collection.title,

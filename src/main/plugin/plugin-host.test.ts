@@ -129,6 +129,25 @@ describe('createPluginHost', () => {
 
     expect(new Uint8Array(await readFile(filePath))).toEqual(data);
   });
+
+  it('streams a file', async () => {
+    const host = createPluginHost(manifest(['fs:pick']));
+    const filePath = path.join(tempDir, 'file.txt');
+    await writeFile(filePath, 'content');
+
+    const stream = await host.fs.openReadStream(filePath);
+
+    expect(await new Response(stream).text()).toBe('content');
+  });
+
+  // the error is thrown by the call, not emitted by the stream later
+  it('fails to stream a missing file when it is opened', async () => {
+    const host = createPluginHost(manifest(['fs:pick']));
+
+    await expect(host.fs.openReadStream(path.join(tempDir, 'missing.txt'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
 });
 
 describe('createPluginHost for exports', () => {

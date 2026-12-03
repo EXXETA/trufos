@@ -123,7 +123,8 @@ export interface PluginStats {
  * that return handles or watchers are not mirrored. New methods are added with the first plugin
  * that needs them. Only content that has to be in memory anyway, such as a collection to import,
  * is read as a whole. A method fails like its namesake, with the `code` of Node's errors, e.g.
- * `ENOENT`, see {@link isErrnoException}.
+ * `ENOENT`, see {@link isErrnoException}. Files too large for that are read with
+ * {@link PluginFileSystem.openReadStream}, which has no namesake in Node.
  */
 export interface PluginFileSystem {
   readdir(path: string): Promise<string[]>;
@@ -140,6 +141,14 @@ export interface PluginFileSystem {
     data: string | Uint8Array,
     options?: BufferEncoding | { encoding?: BufferEncoding; signal?: AbortSignal }
   ): Promise<void>;
+  /**
+   * Opens a file to read it as a stream, like {@link PluginBodies.openRequestBody}. The file is
+   * opened before the call returns, so it fails like `fs.open()`, e.g. with `ENOENT`. A plugin
+   * consumes or cancels every stream it opens.
+   * @param path the file to read
+   * @returns the content of the file
+   */
+  openReadStream(path: string): Promise<ReadableStream<Uint8Array>>;
 }
 
 /** Reads collections. Granted by a permission of the `collection` scope. */

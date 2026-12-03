@@ -113,6 +113,7 @@ plugins/
     src/renderer.tsx          renderer entry (stage 1.5, optional)
     src/*.test.ts
   bruno/
+  har/
   openapi/
   git/
 ```
@@ -187,8 +188,9 @@ already covers the directory.
   `stat`, …), each with the signature of its namesake, so a plugin author and a library that wants
   a Node-shaped `fs` need nothing new. Two deliberate deviations keep the API message-shaped:
   binary data is typed as `Uint8Array` rather than `Buffer`, and methods that return handles or
-  watchers (`open()`, `watch()`) are not mirrored. A stream read, if a plugin ever needs one, is a
-  web `ReadableStream<Uint8Array>`, the same type bodies use.
+  watchers (`open()`, `watch()`) are not mirrored. Files too large to read as a whole are read with
+  `openReadStream()`, which has no namesake in Node: it returns a web `ReadableStream<Uint8Array>`,
+  the same type bodies use.
 
 - `contributes` is the only thing the app needs before the plugin is activated. Everything in it is
   rendered or registered from the manifest alone.
