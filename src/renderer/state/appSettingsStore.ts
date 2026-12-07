@@ -34,6 +34,8 @@ export const useAppSettingsStore = create<AppSettings & AppSettingsActions>()(
 export const selectThemePreference = (state: AppSettings & AppSettingsActions) => state.theme;
 export const selectVerifyTlsCertificates = (state: AppSettings & AppSettingsActions): boolean =>
   state.verifyTlsCertificates;
+export const selectRequestTimeoutSeconds = (state: AppSettings & AppSettingsActions): number =>
+  state.requestTimeoutSeconds;
 export const selectProxySettings = (state: AppSettings & AppSettingsActions): ProxySettings =>
   state.proxy;
 export const useAppSettingsActions = () => useAppSettingsStore(useActions());

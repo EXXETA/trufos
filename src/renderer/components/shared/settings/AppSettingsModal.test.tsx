@@ -11,6 +11,7 @@ const { openLogDirectoryMock, showErrorMock, updateSettingsMock, appSettings } =
   appSettings: {
     theme: 'system',
     verifyTlsCertificates: true,
+    requestTimeoutSeconds: 300,
     proxy: { mode: 'off', noProxy: '' },
   },
 }));
@@ -27,6 +28,7 @@ vi.mock('@/state/appSettingsStore', () => ({
   selectThemePreference: (s: typeof appSettings) => s.theme,
   selectVerifyTlsCertificates: (s: typeof appSettings) => s.verifyTlsCertificates,
   selectProxySettings: (s: typeof appSettings) => s.proxy,
+  selectRequestTimeoutSeconds: (s: typeof appSettings) => s.requestTimeoutSeconds,
   useAppSettingsActions: () => ({ updateSettings: updateSettingsMock }),
   useAppSettingsStore: (selector: (s: typeof appSettings) => unknown) => selector(appSettings),
 }));
