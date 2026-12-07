@@ -5695,16 +5695,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lucide-react@npm:1.86.0":
-  version: 1.86.0
-  resolution: "lucide-react@npm:1.86.0"
+"lucide-react@npm:1.87.0":
+  version: 1.87.0
+  resolution: "lucide-react@npm:1.87.0"
   peerDependencies:
     "@types/react": "*"
     react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/364052a1c99daf24a5551077470aec0c3091c13390ff1b2a28f64f1059d62ee0502169195af990cf63499786c555e770cd00779799fcfffc83acba88a54917cd
+  checksum: 10c0/8f0e2e0e9cd210c1ce730dddc3384192f7f620ef7f7e98c2b1f07c489c30f41d6b607063bf6e851594d37eeaf40fd36974385ea4b153e2991a34822567d23deb
   languageName: node
   linkType: hard
 
@@ -7304,7 +7304,7 @@ __metadata:
     globals: "npm:^17.15.0"
     immer: "npm:^11.2.14"
     jsdom: "npm:^31.0.1"
-    lucide-react: "npm:1.86.0"
+    lucide-react: "npm:1.87.0"
     memfs: "npm:^4.80.1"
     mime-types: "npm:^3.0.2"
     monaco-editor: "npm:^0.58.0"

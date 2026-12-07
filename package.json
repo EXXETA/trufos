@@ -98,7 +98,7 @@
     "cmdk": "^1.1.1",
     "electron-squirrel-startup": "^1.0.1",
     "immer": "^11.2.14",
-    "lucide-react": "1.86.0",
+    "lucide-react": "1.87.0",
     "mime-types": "^3.0.2",
     "monaco-editor": "^0.58.0",
     "openid-client": "^6.9.1",
