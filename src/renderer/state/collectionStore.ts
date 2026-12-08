@@ -40,7 +40,7 @@ import {
   newRequest,
   RequestChanges,
 } from 'shim/collection-model';
-import { FormDataBody, RequestBody, RequestBodyType, TrufosRequest } from 'shim/objects/request';
+import { FormDataBody, RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { normalizeHeaderKey, TrufosHeader } from 'shim/objects/headers';
 import { deepEqual } from '@/util/object-util';
 import { TrufosId } from 'shim/objects/id';
@@ -108,20 +108,6 @@ type RecipeField = 'url' | 'body';
 
 function randomTitle() {
   return (Math.random() + 1).toString(36).substring(7);
-}
-
-/** Returns the paths of the local files that are uploaded when a request with the body is sent. */
-function getFilePaths(body: RequestBody): string[] {
-  switch (body.type) {
-    case RequestBodyType.FILE:
-      return body.filePath == null ? [] : [body.filePath];
-    case RequestBodyType.FORM_DATA:
-      return body.fields.flatMap(({ value }) =>
-        value.type === RequestBodyType.FILE && value.filePath != null ? [value.filePath] : []
-      );
-    default:
-      return [];
-  }
 }
 
 /**
@@ -466,13 +452,6 @@ export const createCollectionStore = (
         if (ignoredOptions.length > 0) {
           toast.warning('Some cURL options were ignored', {
             description: `Trufos does not support ${ignoredOptions.join(', ')}.`,
-          });
-        }
-        // the body tab only shows the file name, which the command can choose with `filename=`
-        const filePaths = getFilePaths(changes.body);
-        if (filePaths.length > 0) {
-          toast.warning('The cURL command uploads local files', {
-            description: `Sending the request uploads ${filePaths.join(', ')}.`,
           });
         }
       }),

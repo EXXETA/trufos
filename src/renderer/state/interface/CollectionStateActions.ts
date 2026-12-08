@@ -146,8 +146,7 @@ export interface CollectionStateActions {
    * Replace the method, URL, headers, body and authorization of the currently selected request with
    * those of a cURL command, in its draft, so discarding the draft restores the saved request.
    * Unsaved editor changes are sent to main first. Options of the command that Trufos does not
-   * support are shown in a warning, and so are the paths of local files it uploads. Nothing changes if
-   * the command cannot be parsed.
+   * support are shown in a warning. Nothing changes if the command cannot be parsed.
    * @param command the cURL command, e.g. copied from the devtools of a browser
    */
   importCurlCommand(command: string): Promise<boolean>;
