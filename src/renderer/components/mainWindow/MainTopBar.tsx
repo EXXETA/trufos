@@ -12,7 +12,7 @@ import { useSendRequest, useSaveRequest } from '@/hooks/request/useRequestAction
 import { selectIsCommandPaletteOpen, useViewStore } from '@/state/viewStore';
 
 export function MainTopBar() {
-  const { updateRequest, discardChanges } = useCollectionActions();
+  const { updateRequest, discardChanges, importCurlCommand } = useCollectionActions();
   const request = useCollectionStore(selectRequest)!;
   const { url, method } = request;
   const { sendRequest } = useSendRequest();
@@ -21,6 +21,7 @@ export function MainTopBar() {
 
   const handleUrlChange = (url: TrufosURL) => updateRequest({ url });
   const handleHttpMethodChange = (method: RequestMethod) => updateRequest({ method });
+  const handleCurlCommandPaste = (command: string) => void importCurlCommand(command);
 
   // Disabled while the Command Palette is open — it owns these same shortcuts then, performing
   // the action and closing itself; see CommandPalette.tsx's own useHotkeys call.
@@ -36,7 +37,11 @@ export function MainTopBar() {
     <div className="mb-6 flex items-center gap-6">
       <div className="relative flex w-full">
         <HttpMethodSelect selectedHttpMethod={method} onHttpMethodChange={handleHttpMethodChange} />
-        <UrlInput url={url} onChange={handleUrlChange} />
+        <UrlInput
+          url={url}
+          onChange={handleUrlChange}
+          onPasteCurlCommand={handleCurlCommandPaste}
+        />
       </div>
 
       <IconButton disabled={!request?.draft} onClick={discardChanges} aria-label="Discard changes">

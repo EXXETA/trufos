@@ -7,6 +7,7 @@ import MonacoEditor from '@/lib/monaco/MonacoEditor';
 import { cn } from '@/lib/utils';
 import { OnMount } from '@monaco-editor/react';
 import { KeyCode, type editor as monacoEditor } from 'monaco-editor';
+import { useEffect, useRef } from 'react';
 
 /**
  * Swallows the line break, but keeps enter usable for accepting a variable suggestion.
@@ -50,10 +51,29 @@ const joinLines = (editor: monacoEditor.ICodeEditor) => {
   model.applyEdits(edits);
 };
 
-const handleMount: OnMount = (editor) => {
-  const action = editor.addAction(IGNORE_LINE_BREAK_ACTION);
-  editor.onDidDispose(() => action.dispose());
-  editor.onDidChangeModelContent(() => joinLines(editor));
+/** Returns the text of the payload that monaco pastes, see {@link interceptPaste}. */
+const getPastedText = (payload: unknown): string | undefined => {
+  if (typeof payload !== 'object' || payload == null || !('text' in payload)) return undefined;
+  return typeof payload.text === 'string' ? payload.text : undefined;
+};
+
+/**
+ * Lets a callback handle pasted text before monaco inserts it. Monaco has no event for that, but
+ * every paste ends in the `paste` handler of the editor's `trigger`: one with the keyboard, and
+ * one with "Paste" of its context menu, which reads the clipboard itself instead of firing a DOM
+ * paste event.
+ * @param onPaste returns true if it handled the text, which is then not inserted
+ */
+const interceptPaste = (
+  editor: monacoEditor.ICodeEditor,
+  onPaste: (text: string) => boolean
+): void => {
+  const trigger = editor.trigger.bind(editor);
+  editor.trigger = (source, handlerId, payload: unknown) => {
+    const text = handlerId === 'paste' ? getPastedText(payload) : undefined;
+    if (text !== undefined && onPaste(text)) return;
+    trigger(source, handlerId, payload);
+  };
 };
 
 interface SingleLineEditorProps {
@@ -69,6 +89,12 @@ interface SingleLineEditorProps {
   /** The label announced by screen readers. */
   ariaLabel?: string;
 
+  /**
+   * Called with the pasted text before it is inserted, including its line breaks. If it returns
+   * true, the text was handled otherwise and is not inserted.
+   */
+  onPaste?: (text: string) => boolean;
+
   className?: string;
 }
 
@@ -83,8 +109,22 @@ export function SingleLineEditor({
   onChange,
   invalid,
   ariaLabel,
+  onPaste,
   className,
 }: SingleLineEditorProps) {
+  // the editor is set up once on mount, so it reads the latest callback from here
+  const onPasteRef = useRef(onPaste);
+  useEffect(() => {
+    onPasteRef.current = onPaste;
+  }, [onPaste]);
+
+  const handleMount: OnMount = (editor) => {
+    const action = editor.addAction(IGNORE_LINE_BREAK_ACTION);
+    editor.onDidDispose(() => action.dispose());
+    editor.onDidChangeModelContent(() => joinLines(editor));
+    interceptPaste(editor, (text) => onPasteRef.current?.(text) ?? false);
+  };
+
   return (
     <div
       className={cn(

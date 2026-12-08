@@ -34,7 +34,7 @@ Trufos stores your collections as plain JSON files on disk, making them easy to 
 - **Scripting** — pre-request and post-response scripts with access to variables
 - **Collection runner** — send a selection of the requests of a collection in one go
 - **History** — browse previously sent requests with their responses and script logs
-- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections and HAR captures; export collections as ZIP, to Postman v2.1, or to Bruno
+- **Import & export** — import Postman, Bruno, and OpenAPI 3 / Swagger 2 collections and HAR captures; export collections as ZIP, to Postman v2.1, or to Bruno; paste a cURL command into the URL field to turn it into the request
 - **Plugins** — importers ship as bundled plugins that are managed on the plugins page
 - **MCP server** — let AI agents read, edit, and send the requests of your collection (optional, off by default)
 - **Command palette, hotkeys, and themes** — light and dark mode; the app remembers its window and state across restarts

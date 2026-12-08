@@ -15,6 +15,7 @@ import {
   type ExportResult,
   type IpcResult,
   type OAuth2Endpoints,
+  type ParsedCurlCommand,
 } from 'shim/event-service';
 import type { CollectionSnapshot } from 'shim/collection-model';
 import { CollectionUiState } from 'shim/collection-ui-state';
@@ -26,6 +27,7 @@ import { CollectionStateService } from 'main/collection-state/collection-state-s
 import { ImportService } from 'main/import/service/import-service';
 import { ExportService } from 'main/export/service/export-service';
 import { getRequestAsCurl } from 'main/export/curl/curl-command';
+import { parseCurlCommand } from 'main/import/curl/curl-parser';
 import { BodyStore } from 'main/network/service/body-store';
 import { getSuggestedFilename } from 'main/network/response-filename';
 import { DisplayableError } from 'shim/error/DisplayableError';
@@ -184,6 +186,10 @@ export class MainEventService implements IEventService {
 
   async getRequestAsCurl(requestId: string, options?: CurlOptions): Promise<string> {
     return await getRequestAsCurl(requestId, options);
+  }
+
+  async parseCurlCommand(command: string): Promise<ParsedCurlCommand> {
+    return parseCurlCommand(command);
   }
 
   async abortRequest(abortKey: string): Promise<void> {

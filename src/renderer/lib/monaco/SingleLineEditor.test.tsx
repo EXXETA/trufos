@@ -32,22 +32,30 @@ const getModel = () =>
     applyEdits,
   }) as unknown as editor.ITextModel;
 
+/** Runs a handler of the editor, e.g. `paste` to insert pasted text. */
+const trigger = vi.fn();
+
 /** The props that {@link SingleLineEditor} passed to the monaco editor on the last render. */
 let editorProps: EditorProps;
+
+/** The editor that was passed to `onMount` on the last mount. */
+let mountedEditor: editor.IStandaloneCodeEditor;
 
 // monaco does not run under jsdom, so the editor is replaced by a stub capturing its props
 vi.mock('@/lib/monaco/MonacoEditor', () => ({
   default: (props: EditorProps) => {
     editorProps = props;
     useEffect(() => {
+      mountedEditor = {
+        addCommand,
+        addAction,
+        onDidDispose,
+        onDidChangeModelContent,
+        getModel,
+        trigger,
+      } as unknown as editor.IStandaloneCodeEditor;
       (props.onMount as OnMount)?.(
-        {
-          addCommand,
-          addAction,
-          onDidDispose,
-          onDidChangeModelContent,
-          getModel,
-        } as unknown as editor.IStandaloneCodeEditor,
+        mountedEditor,
         {} as Parameters<OnMount>[1] // the component does not use the monaco namespace
       );
     }, []);
@@ -165,6 +173,79 @@ describe('SingleLineEditor', () => {
 
     // Assert
     expect(applyEdits).not.toHaveBeenCalled();
+  });
+
+  describe('paste', () => {
+    const text = 'curl https://example.com \\\n  -H "Accept: */*"';
+
+    /** Pastes the text the way monaco does, with the keyboard as well as with its context menu. */
+    const paste = () => mountedEditor.trigger('keyboard', 'paste', { text });
+
+    it('should keep pasted text that onPaste handles from monaco', () => {
+      // Arrange
+      const onPaste = vi.fn(() => true);
+      render(<SingleLineEditor value="" onChange={vi.fn()} onPaste={onPaste} />);
+
+      // Act
+      paste();
+
+      // Assert: the text still has its line breaks, which monaco would join
+      expect(onPaste).toHaveBeenCalledWith(text);
+      expect(trigger).not.toHaveBeenCalled();
+    });
+
+    it('should let monaco insert pasted text that onPaste does not handle', () => {
+      // Arrange
+      const onPaste = vi.fn(() => false);
+      render(<SingleLineEditor value="" onChange={vi.fn()} onPaste={onPaste} />);
+
+      // Act
+      paste();
+
+      // Assert
+      expect(onPaste).toHaveBeenCalledWith(text);
+      expect(trigger).toHaveBeenCalledWith('keyboard', 'paste', { text });
+    });
+
+    it('should let monaco insert pasted text without onPaste', () => {
+      // Arrange
+      render(<SingleLineEditor value="" onChange={vi.fn()} />);
+
+      // Act
+      paste();
+
+      // Assert
+      expect(trigger).toHaveBeenCalledWith('keyboard', 'paste', { text });
+    });
+
+    it('should pass on other handlers without calling onPaste', () => {
+      // Arrange
+      const onPaste = vi.fn(() => true);
+      render(<SingleLineEditor value="" onChange={vi.fn()} onPaste={onPaste} />);
+
+      // Act
+      mountedEditor.trigger('keyboard', 'type', { text: 'a' });
+
+      // Assert
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(trigger).toHaveBeenCalledWith('keyboard', 'type', { text: 'a' });
+    });
+
+    it('should call the latest onPaste, as the editor is only set up once', () => {
+      // Arrange
+      const first = vi.fn(() => false);
+      const latest = vi.fn(() => true);
+      const { rerender } = render(<SingleLineEditor value="" onChange={vi.fn()} onPaste={first} />);
+      rerender(<SingleLineEditor value="" onChange={vi.fn()} onPaste={latest} />);
+
+      // Act
+      paste();
+
+      // Assert
+      expect(first).not.toHaveBeenCalled();
+      expect(latest).toHaveBeenCalledWith(text);
+      expect(trigger).not.toHaveBeenCalled();
+    });
   });
 
   it('should take the editor out of the layout flow so that its parents may shrink', () => {

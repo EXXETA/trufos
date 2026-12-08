@@ -10,15 +10,20 @@ vi.mock('@/lib/monaco/SingleLineEditor', () => ({
     value,
     onChange,
     invalid,
+    onPaste,
   }: {
     value: string;
     onChange: (value: string) => void;
     invalid?: boolean;
+    onPaste?: (text: string) => boolean;
   }) => (
     <input
       value={value}
       data-invalid={invalid}
       onChange={(event) => onChange(event.target.value)}
+      onPaste={(event) => {
+        if (onPaste?.(event.clipboardData.getData('text/plain'))) event.preventDefault();
+      }}
     />
   ),
 }));
@@ -154,5 +159,60 @@ describe('UrlInput', () => {
     expect(lastCall.query).toHaveLength(2);
     expect(lastCall.query[0]).toEqual({ key: 'id', value: '123', isActive: true });
     expect(lastCall.query[1]).toEqual({ key: 'name', value: 'test', isActive: true });
+  });
+
+  it.each([
+    ['curl', "curl 'https://api.example.com/users' \\\n  -H 'Accept: application/json'"],
+    ['curl.exe', 'curl.exe ^"https://api.example.com/users^" ^\n  -H ^"Accept: */*^"'],
+    ['curl after blanks', "\n  curl -X POST 'https://api.example.com/users'"],
+    ['CURL', 'CURL https://api.example.com/users'],
+    [
+      'curl after a comment',
+      "# The OAuth 2.0 authorization is not included.\ncurl -X GET 'https://api.example.com/users'",
+    ],
+  ])('should import a pasted %s command instead of inserting it', async (_, command) => {
+    // Arrange
+    const user = userEvent.setup();
+    const onChangeMock = vi.fn();
+    const onPasteCurlCommand = vi.fn();
+    const { getByRole } = render(
+      <UrlInput
+        url={parseUrl('https://example.com')}
+        onChange={onChangeMock}
+        onPasteCurlCommand={onPasteCurlCommand}
+      />
+    );
+    const input = getByRole('textbox') as HTMLInputElement;
+
+    // Act
+    await user.click(input);
+    await user.paste(command);
+
+    // Assert
+    expect(onPasteCurlCommand).toHaveBeenCalledExactlyOnceWith(command);
+    expect(onChangeMock).not.toHaveBeenCalled();
+    expect(input.value).toBe('https://example.com');
+  });
+
+  it('should insert other pasted text, even if it starts with curl', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    const onChangeMock = vi.fn();
+    const onPasteCurlCommand = vi.fn();
+    const { getByRole } = render(
+      <UrlInput
+        url={parseUrl('')}
+        onChange={onChangeMock}
+        onPasteCurlCommand={onPasteCurlCommand}
+      />
+    );
+
+    // Act
+    await user.click(getByRole('textbox'));
+    await user.paste('curl.example.com/users');
+
+    // Assert
+    expect(onPasteCurlCommand).not.toHaveBeenCalled();
+    expect(onChangeMock).toHaveBeenCalledWith(parseUrl('curl.example.com/users'));
   });
 });

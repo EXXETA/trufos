@@ -143,6 +143,15 @@ export interface CollectionStateActions {
   copyRequestAsCurl(id: TrufosId, options?: CurlOptions): Promise<boolean>;
 
   /**
+   * Replace the method, URL, headers, body and authorization of the currently selected request with
+   * those of a cURL command, in its draft, so discarding the draft restores the saved request.
+   * Unsaved editor changes are sent to main first. Options of the command that Trufos does not
+   * support are shown in a warning. Nothing changes if the command cannot be parsed.
+   * @param command the cURL command, e.g. copied from the devtools of a browser
+   */
+  importCurlCommand(command: string): Promise<boolean>;
+
+  /**
    * Discard the draft of the currently selected request. A request that was never saved is
    * deleted.
    */
