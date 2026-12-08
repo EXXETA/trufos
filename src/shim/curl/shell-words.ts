@@ -1,8 +1,5 @@
 import { DisplayableError } from '../error/DisplayableError';
 
-/** The title of the errors about a cURL command that cannot be read. */
-export const INVALID_CURL_COMMAND = 'Invalid cURL Command';
-
 /** The characters that end a command in a POSIX shell, unless they are quoted or escaped. */
 const POSIX_COMMAND_END = new Set([';', '&', '|', '<', '>', '\n']);
 
@@ -10,28 +7,29 @@ const POSIX_COMMAND_END = new Set([';', '&', '|', '<', '>', '\n']);
 const CMD_COMMAND_END = new Set(['&', '|', '<', '>', '\n']);
 
 /** The characters that an ANSI-C quoted string `$'…'` escapes by a letter, e.g. `\n`. */
-const ANSI_C_LETTER_ESCAPES: Readonly<Record<string, string>> = {
-  a: '\x07',
-  b: '\b',
-  e: '\x1b',
-  E: '\x1b',
-  f: '\f',
-  n: '\n',
-  r: '\r',
-  t: '\t',
-  v: '\v',
-  '\\': '\\',
-  "'": "'",
-  '"': '"',
-  '?': '?',
-};
+const ANSI_C_LETTER_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['a', '\x07'],
+  ['b', '\b'],
+  ['e', '\x1b'],
+  ['E', '\x1b'],
+  ['f', '\f'],
+  ['n', '\n'],
+  ['r', '\r'],
+  ['t', '\t'],
+  ['v', '\v'],
+  ['\\', '\\'],
+  ["'", "'"],
+  ['"', '"'],
+  ['?', '?'],
+]);
 
 /** The escape sequences of an ANSI-C quoted string `$'…'`. Others keep their backslash. */
 const ANSI_C_ESCAPE =
   /\\(?:([abeEfnrtv\\'"?])|([0-7]{1,3})|x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8}))/g;
 
-function unclosedQuote(quote: string): DisplayableError {
-  return new DisplayableError(`The quote ${quote} is not closed.`, INVALID_CURL_COMMAND);
+/** Returns the error about a cURL command that cannot be read, e.g. because a quote is not closed. */
+export function invalidCurlCommand(description: string): DisplayableError {
+  return new DisplayableError(description, 'Invalid cURL Command');
 }
 
 /** Collects the words of a command, see {@link splitShellWords}. */
@@ -115,7 +113,7 @@ function splitPosixWords(text: string): string[] {
       }
     } else if (c === "'") {
       const end = text.indexOf("'", i + 1);
-      if (end === -1) throw unclosedQuote("'");
+      if (end === -1) throw invalidCurlCommand("The quote ' is not closed.");
       words.append(text.slice(i + 1, end));
       i = end + 1;
     } else if (c === '$' && text[i + 1] === "'") {
@@ -153,14 +151,14 @@ function splitPosixWords(text: string): string[] {
 function readAnsiCQuoted(text: string, start: number, words: WordCollector): number {
   let end = start;
   while (end < text.length && text[end] !== "'") end += text[end] === '\\' ? 2 : 1;
-  if (end >= text.length) throw unclosedQuote("$'");
+  if (end >= text.length) throw invalidCurlCommand("The quote $' is not closed.");
   words.append(
     text
       .slice(start, end)
       .replace(
         ANSI_C_ESCAPE,
         (escape, letter?: string, octal?: string, hex2?: string, hex4?: string, hex8?: string) => {
-          if (letter != null) return ANSI_C_LETTER_ESCAPES[letter];
+          if (letter != null) return ANSI_C_LETTER_ESCAPES.get(letter) ?? escape;
           if (octal != null) return String.fromCharCode(parseInt(octal, 8) & 0xff);
           const codePoint = parseInt(hex2 ?? hex4 ?? hex8 ?? '', 16);
           return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : escape;
@@ -182,7 +180,7 @@ function readDoubleQuoted(text: string, start: number, words: WordCollector): nu
   let content = '';
   let i = start;
   for (;;) {
-    if (i >= text.length) throw unclosedQuote('"');
+    if (i >= text.length) throw invalidCurlCommand('The quote " is not closed.');
     const c = text[i];
     if (c === '"') break;
     const next = text[i + 1];
@@ -272,7 +270,7 @@ function splitArguments(line: string): string[] {
       words.append(c);
     }
   }
-  if (isQuoted) throw unclosedQuote('"');
+  if (isQuoted) throw invalidCurlCommand('The quote " is not closed.');
   words.end();
   return words.words;
 }

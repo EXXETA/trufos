@@ -1,3 +1,9 @@
+/** The MIME type of plain text, e.g. of a new text body. */
+export const TEXT_MIME_TYPE = 'text/plain';
+
+/** The MIME type of JSON. */
+export const JSON_MIME_TYPE = 'application/json';
+
 /** The structured syntaxes a MIME type can declare that Trufos and the formats it exports know. */
 export type MimeTypeSyntax = 'json' | 'xml';
 

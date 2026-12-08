@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DisplayableError } from '../error/DisplayableError';
 import { AuthorizationInformation, AuthorizationType } from '../objects/auth';
 import { TrufosHeader } from '../objects/headers';
 import { RequestBodyType } from '../objects/request';
 import { RequestMethod } from '../objects/request-method';
 import { parseUrl } from '../objects/url';
 import { isCurlCommand, parseCurlCommand, type ParsedCurlCommand } from './curl-parser';
-import { INVALID_CURL_COMMAND } from './shell-words';
+import { invalidCurlCommand } from './shell-words';
 
 function header(key: string, value: string): TrufosHeader {
   return { key, value, isActive: true };
@@ -27,10 +26,6 @@ function parsed(changes: Partial<ParsedCurlCommand['request']> = {}): ParsedCurl
     textBody: undefined,
     ignoredOptions: [],
   };
-}
-
-function invalidCommand(description: string): DisplayableError {
-  return new DisplayableError(description, INVALID_CURL_COMMAND);
 }
 
 describe('isCurlCommand()', () => {
@@ -454,7 +449,7 @@ describe('parseCurlCommand()', () => {
       ],
       [`curl 'https://example.com`, `The quote ' is not closed.`],
     ])('rejects %j', (command, description) => {
-      expect(() => parseCurlCommand(command)).toThrow(invalidCommand(description));
+      expect(() => parseCurlCommand(command)).toThrow(invalidCurlCommand(description));
     });
 
     it('accepts curl.exe', () => {

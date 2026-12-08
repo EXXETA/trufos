@@ -17,7 +17,7 @@ import {
   MODEL_EDIT_DEBOUNCE_MS,
 } from '@/lib/monaco/models';
 import { CollectionCommand, CommandType, normalizeCollection } from 'shim/collection-model';
-import { DisplayableError } from 'shim/error/DisplayableError';
+import { invalidCurlCommand } from 'shim/curl/shell-words';
 import { Collection } from 'shim/objects/collection';
 import { AuthorizationType } from 'shim/objects/auth';
 import { RequestBodyType } from 'shim/objects/request';
@@ -650,7 +650,7 @@ describe('selected request', () => {
     });
 
     it('shows an error and changes nothing if the command cannot be parsed', async () => {
-      const error = new DisplayableError('The quote " is not closed.', 'Invalid cURL Command');
+      const error = invalidCurlCommand('The quote " is not closed.');
 
       await expect(ctx.store.getState().importCurlCommand('curl "…')).resolves.toBe(false);
 

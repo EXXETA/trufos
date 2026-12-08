@@ -1,6 +1,7 @@
 import { ReactElement, ReactNode, RefObject, useCallback, useRef } from 'react';
 import { SimpleSelect } from '@/components/mainWindow/bodyTabs/InputTabs/SimpleSelect';
 import { RequestBody, RequestBodyType, TextBody } from 'shim/objects/request';
+import { TEXT_MIME_TYPE } from 'shim/mime-type';
 import { Divider } from '@/components/shared/Divider';
 import {
   isFormattableLanguage,
@@ -24,7 +25,7 @@ const BODY_TYPES: {
   [RequestBodyType.NONE]: { label: 'None', create: () => ({ type: RequestBodyType.NONE }) },
   [RequestBodyType.TEXT]: {
     label: 'Text',
-    create: () => ({ type: RequestBodyType.TEXT, mimeType: 'text/plain' }),
+    create: () => ({ type: RequestBodyType.TEXT, mimeType: TEXT_MIME_TYPE }),
   },
   [RequestBodyType.FILE]: { label: 'File', create: () => ({ type: RequestBodyType.FILE }) },
   [RequestBodyType.FORM_DATA]: {

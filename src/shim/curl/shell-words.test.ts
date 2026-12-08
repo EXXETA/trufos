@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DisplayableError } from '../error/DisplayableError';
-import { INVALID_CURL_COMMAND, splitShellWords } from './shell-words';
+import { invalidCurlCommand, splitShellWords } from './shell-words';
 
 describe('splitShellWords()', () => {
   describe('POSIX shell', () => {
@@ -103,7 +102,7 @@ describe('splitShellWords()', () => {
       ['ANSI-C quote', `curl $'https://example.com\\'`, `$'`],
     ])('throws if a %s is not closed', (_, command, quote) => {
       expect(() => splitShellWords(command)).toThrow(
-        new DisplayableError(`The quote ${quote} is not closed.`, INVALID_CURL_COMMAND)
+        invalidCurlCommand(`The quote ${quote} is not closed.`)
       );
     });
   });
@@ -171,7 +170,7 @@ describe('splitShellWords()', () => {
 
     it('throws if a quote is not closed', () => {
       expect(() => splitShellWords('curl ^"https://example.com')).toThrow(
-        new DisplayableError('The quote " is not closed.', INVALID_CURL_COMMAND)
+        invalidCurlCommand('The quote " is not closed.')
       );
     });
   });

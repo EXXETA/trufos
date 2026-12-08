@@ -1,12 +1,13 @@
+import { z } from 'zod';
 import { AutomaticHeaderKey, type RequestChanges } from '../collection-model';
-import { DisplayableError } from '../error/DisplayableError';
+import { JSON_MIME_TYPE, TEXT_MIME_TYPE } from '../mime-type';
 import { AuthorizationInformation, AuthorizationType } from '../objects/auth';
 import { normalizeHeaderKey, TrufosHeader } from '../objects/headers';
 import { FormDataBody, RequestBody, RequestBodyType } from '../objects/request';
 import { RequestMethod } from '../objects/request-method';
 import { parseUrl } from '../objects/url';
 import { OPTIONS_WITH_VALUE, SHORT_OPTIONS, SILENT_OPTIONS } from './curl-options';
-import { INVALID_CURL_COMMAND, splitShellWords } from './shell-words';
+import { invalidCurlCommand, splitShellWords } from './shell-words';
 
 /** A request parsed from a cURL command, see {@link parseCurlCommand}. */
 export interface ParsedCurlCommand {
@@ -21,17 +22,11 @@ export interface ParsedCurlCommand {
 /** The program of a cURL command. Firefox copies commands for Windows as `curl.exe`. */
 const CURL_PROGRAM = /^curl(\.exe)?$/i;
 
-/** The content type that curl sends data (`-d`) with if the command does not set one. */
-const DEFAULT_DATA_MIME_TYPE = 'application/x-www-form-urlencoded';
-
-/** The content type that curl sends and accepts with `--json` if the command does not set one. */
-const JSON_MIME_TYPE = 'application/json';
-
-/** The content type of form-data text fields that do not set one, as Trufos adds them. */
-const DEFAULT_FORM_TEXT_MIME_TYPE = 'text/plain';
-
-/** The automatic headers that a request can disable, see {@link readHeader}. */
-const DISABLEABLE_HEADERS: ReadonlySet<string> = new Set([
+/**
+ * The automatic headers that curl sets itself. A command blanks one out, e.g. `-H 'User-Agent:'`,
+ * so curl does not send it, which is how a request that disables it is written as a command.
+ */
+export const CURL_DEFAULT_HEADERS: ReadonlySet<string> = new Set([
   AutomaticHeaderKey.CONTENT_TYPE,
   AutomaticHeaderKey.USER_AGENT,
 ]);
@@ -58,8 +53,8 @@ type DataValue = { text: string; isJson: boolean } | { filePath: string; option:
 /** What the options of a command say about the request, see {@link collectParts}. */
 interface CommandParts {
   urls: string[];
-  /** The `-X` option, if the command has one. */
-  method?: CurlOption;
+  /** The `-X` option, if the command has one, and its value. */
+  method?: { written: string; value: string };
   isHead: boolean;
   isGet: boolean;
   isDigest: boolean;
@@ -90,18 +85,30 @@ interface FormPart {
   separator: string;
 }
 
-function invalidCommand(description: string): DisplayableError {
-  return new DisplayableError(description, INVALID_CURL_COMMAND);
+/** The authorization of a request, see {@link readAuthorization}. */
+interface ParsedAuthorization {
+  auth: AuthorizationInformation | null;
+  /** The normalized key of the header that the authorization takes over, so it is not sent. */
+  takenHeader?: string;
+}
+
+/** The body of a request, see {@link readBody}. */
+interface ParsedBody {
+  body: RequestBody;
+  /** The content of the text body, if the request has one. */
+  textBody?: string;
+  /** The normalized key of the content type header that the body takes over, so it is not sent. */
+  takenHeader?: string;
 }
 
 /**
- * Whether a text is a cURL command rather than a URL: its first word is curl, and more words follow,
- * which a URL cannot have as it contains no whitespace. Comment lines before the command are
- * skipped, like the one that Trufos writes before a command that leaves out the authorization.
+ * Whether a text is a cURL command rather than a URL: its first word is curl, followed by whitespace,
+ * which a URL cannot contain. Comment lines before the command are skipped, like the one that
+ * Trufos writes before a command that leaves out the authorization.
  */
 export function isCurlCommand(text: string): boolean {
-  const [program, ...args] = text.replace(/^(\s*#.*\n)*/, '').trim().split(/\s+/, 2);
-  return args.length > 0 && CURL_PROGRAM.test(program);
+  const [program, ...rest] = text.replace(/^(\s*#.*\n)*\s*/, '').split(/\s/, 2);
+  return rest.length > 0 && CURL_PROGRAM.test(program);
 }
 
 /**
@@ -116,50 +123,37 @@ export function isCurlCommand(text: string): boolean {
 export function parseCurlCommand(command: string): ParsedCurlCommand {
   const [program, ...args] = splitShellWords(command);
   if (program == null || !CURL_PROGRAM.test(program)) {
-    throw invalidCommand('The command does not start with curl.');
+    throw invalidCurlCommand('The command does not start with curl.');
   }
   const parts = collectParts(readOptions(args));
   if (parts.data.length > 0 && parts.fields.length > 0) {
-    throw invalidCommand('The command sends both data (-d) and a form (-F), which curl refuses.');
+    throw invalidCurlCommand(
+      'The command sends both data (-d) and a form (-F), which curl refuses.'
+    );
   }
   const [url, ...moreUrls] = parts.urls;
-  if (url == null) throw invalidCommand('The command has no URL.');
+  if (url == null) throw invalidCurlCommand('The command has no URL.');
   for (const moreUrl of moreUrls) parts.ignored.add(moreUrl);
 
-  // read before the headers are used, as the authorization may take a Bearer header from them
   const method = readMethod(parts);
-  const auth = readAuthorization(parts);
-  const { text, filePath } = readData(parts);
-  const { headers } = parts;
+  const { auth, takenHeader: authHeader } = readAuthorization(parts);
+  const data = readData(parts);
+  const { body, textBody, takenHeader: bodyHeader } = readBody(parts, data);
+
+  // the authorization and the body replace the headers they are read from
+  const headers = parts.headers.filter(({ key }) => {
+    const normalizedKey = normalizeHeaderKey(key);
+    return normalizedKey !== authHeader && normalizedKey !== bodyHeader;
+  });
   if (parts.cookies.length > 0) headers.push(header('Cookie', parts.cookies.join('; ')));
   // like curl, --json only adds the headers that -H does not set
   if (parts.isJson && !parts.headerKeys.has('accept')) {
     headers.push(header('Accept', JSON_MIME_TYPE));
   }
-  const dataMimeType = parts.isJson ? JSON_MIME_TYPE : DEFAULT_DATA_MIME_TYPE;
-
-  let body: RequestBody = { type: RequestBodyType.NONE };
-  let textBody: string | undefined;
-  if (filePath != null) {
-    const mimeType = takeHeader(headers, AutomaticHeaderKey.CONTENT_TYPE) ?? dataMimeType;
-    body = { type: RequestBodyType.FILE, filePath, fileName: getFileName(filePath), mimeType };
-  } else if (text != null && !parts.isGet) {
-    const mimeType = takeHeader(headers, AutomaticHeaderKey.CONTENT_TYPE) ?? dataMimeType;
-    body = { type: RequestBodyType.TEXT, mimeType };
-    textBody = text;
-  } else if (parts.fields.length > 0) {
-    // the HTTP client sets the content type of form data, including its boundary
-    if (
-      /^multipart\/form-data\b/i.test(findHeader(headers, AutomaticHeaderKey.CONTENT_TYPE) ?? '')
-    ) {
-      takeHeader(headers, AutomaticHeaderKey.CONTENT_TYPE);
-    }
-    body = { type: RequestBodyType.FORM_DATA, fields: parts.fields };
-  }
 
   let fullUrl = parts.isGlobOff ? url : url.replace(/\\([[\]{}])/g, '$1');
-  if (parts.isGet && text != null) {
-    fullUrl += `${fullUrl.includes('?') ? '&' : '?'}${text}`;
+  if (parts.isGet && data != null && 'text' in data) {
+    fullUrl += `${fullUrl.includes('?') ? '&' : '?'}${data.text}`;
   }
 
   return {
@@ -190,7 +184,7 @@ function readOptions(args: string[]): CurlOption[] {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     const nextValue = (written: string): string => {
-      if (i + 1 >= args.length) throw invalidCommand(`The option ${written} needs a value.`);
+      if (i + 1 >= args.length) throw invalidCurlCommand(`The option ${written} needs a value.`);
       return args[++i];
     };
 
@@ -208,7 +202,7 @@ function readOptions(args: string[]): CurlOption[] {
     } else if (hasOptions && arg.startsWith('-') && arg.length > 1) {
       for (let j = 1; j < arg.length; j++) {
         const written = `-${arg[j]}`;
-        const name = SHORT_OPTIONS[arg[j]] ?? written;
+        const name = SHORT_OPTIONS.get(arg[j]) ?? written;
         if (OPTIONS_WITH_VALUE.has(name)) {
           const value = j + 1 < arg.length ? arg.slice(j + 1) : nextValue(written);
           options.push({ name, written, value });
@@ -249,7 +243,7 @@ function collectParts(options: CurlOption[]): CommandParts {
         parts.urls.push(value);
         break;
       case 'request':
-        parts.method = option;
+        parts.method = { written, value };
         break;
       case 'head':
         parts.isHead = !isNegated;
@@ -351,7 +345,7 @@ function readHeader(value: string, parts: CommandParts): boolean {
   const headerValue = value.slice(colon + 1).trim();
   if (headerValue !== '') {
     parts.headers.push(header(key, headerValue));
-  } else if (DISABLEABLE_HEADERS.has(normalizeHeaderKey(key))) {
+  } else if (CURL_DEFAULT_HEADERS.has(normalizeHeaderKey(key))) {
     parts.disabledHeaders.push(normalizeHeaderKey(key));
   }
   return true;
@@ -362,34 +356,53 @@ function findHeader(headers: TrufosHeader[], key: string): string | undefined {
   return headers.findLast((header) => normalizeHeaderKey(header.key) === key)?.value;
 }
 
-/** Removes the headers with the given normalized key and returns the value of the last one. */
-function takeHeader(headers: TrufosHeader[], key: string): string | undefined {
-  const value = findHeader(headers, key);
-  for (let i = headers.length - 1; i >= 0; i--) {
-    if (normalizeHeaderKey(headers[i].key) === key) headers.splice(i, 1);
-  }
-  return value;
-}
-
 /**
  * Reads the data of a command. A file is only supported as the only data, as Trufos cannot send a
  * file together with text; otherwise, or if it is read from the standard input, it is ignored.
- * @returns the texts joined like curl joins them, or undefined if there are none, or the path of
- * the file
+ * @returns the texts joined like curl joins them, or the file, or undefined if there is no data
  */
-function readData(parts: CommandParts): { text?: string; filePath?: string } {
+function readData(parts: CommandParts): DataValue | undefined {
   let text: string | undefined;
-  let filePath: string | undefined;
   for (const value of parts.data) {
     if ('text' in value) {
       // like curl, `&` separates a text from the data before it, unless there is none or it is JSON
       const joined = text ?? '';
       text = joined === '' || value.isJson ? joined + value.text : `${joined}&${value.text}`;
-    } else if (value.filePath === '-' || parts.data.length > 1 || parts.isGet) {
+    } else if (value.filePath !== '-' && parts.data.length === 1 && !parts.isGet) {
+      return value;
+    } else {
       parts.ignored.add(value.option);
-    } else filePath = value.filePath;
+    }
   }
-  return { text, filePath };
+  return text == null ? undefined : { text, isJson: parts.isJson };
+}
+
+/**
+ * Returns the body of the request: the data, unless `-G` sends it in the query, or the fields of a
+ * form. The data is sent with the content type of the command, which the body takes over. The HTTP
+ * client sets the content type of form data, including its boundary, so the body takes over a
+ * `multipart/form-data` one.
+ */
+function readBody(parts: CommandParts, data: DataValue | undefined): ParsedBody {
+  const contentType = findHeader(parts.headers, AutomaticHeaderKey.CONTENT_TYPE);
+  const takenHeader = AutomaticHeaderKey.CONTENT_TYPE;
+  if (parts.fields.length > 0) {
+    const body: RequestBody = { type: RequestBodyType.FORM_DATA, fields: parts.fields };
+    return /^multipart\/form-data\b/i.test(contentType ?? '') ? { body, takenHeader } : { body };
+  }
+  if (data == null || parts.isGet) return { body: { type: RequestBodyType.NONE } };
+
+  // the content type that curl sends data with if the command does not set one
+  const mimeType =
+    contentType ?? (parts.isJson ? JSON_MIME_TYPE : 'application/x-www-form-urlencoded');
+  if ('text' in data) {
+    return { body: { type: RequestBodyType.TEXT, mimeType }, textBody: data.text, takenHeader };
+  }
+  const { filePath } = data;
+  return {
+    body: { type: RequestBodyType.FILE, filePath, fileName: getFileName(filePath), mimeType },
+    takenHeader,
+  };
 }
 
 /**
@@ -428,14 +441,14 @@ function urlEncode(text: string): string {
  */
 function readFormField(value: string, isLiteral: boolean): FormField | undefined {
   const equals = value.indexOf('=');
-  if (equals === -1) throw invalidCommand(`The form field "${value}" has no "=".`);
+  if (equals === -1) throw invalidCurlCommand(`The form field "${value}" has no "=".`);
   const key = value.slice(0, equals);
   const content = value.slice(equals + 1);
   if (isLiteral) {
     return {
       key,
       isActive: true,
-      value: { type: RequestBodyType.TEXT, text: content, mimeType: DEFAULT_FORM_TEXT_MIME_TYPE },
+      value: { type: RequestBodyType.TEXT, text: content, mimeType: TEXT_MIME_TYPE },
     };
   }
   if (/^[<()]/.test(content)) return undefined;
@@ -462,7 +475,7 @@ function readFormField(value: string, isLiteral: boolean): FormField | undefined
     value: {
       type: RequestBodyType.TEXT,
       text: data,
-      mimeType: type ?? DEFAULT_FORM_TEXT_MIME_TYPE,
+      mimeType: type ?? TEXT_MIME_TYPE,
     },
   };
 }
@@ -539,10 +552,6 @@ function getFileName(filePath: string): string {
   return filePath.slice(Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1);
 }
 
-function isRequestMethod(method: string): method is RequestMethod {
-  return (Object.values(RequestMethod) as string[]).includes(method);
-}
-
 /**
  * Returns the method of the request: the one of `-X`, or the one curl uses without it. A method
  * that Trufos does not support is ignored.
@@ -555,8 +564,8 @@ function readMethod(parts: CommandParts): RequestMethod {
   }
   if (parts.method == null) return inferred;
 
-  const method = parts.method.value?.toUpperCase() ?? '';
-  if (isRequestMethod(method)) return method;
+  const method = z.enum(RequestMethod).safeParse(parts.method.value.toUpperCase());
+  if (method.success) return method.data;
   parts.ignored.add(`${parts.method.written} ${parts.method.value}`);
   return inferred;
 }
@@ -564,24 +573,28 @@ function readMethod(parts: CommandParts): RequestMethod {
 /**
  * Returns the authorization of the request: the token of `--oauth2-bearer`, which curl sends
  * instead of the credentials of `-u`, the credentials of `-u`, or the token of an
- * `Authorization: Bearer …` header, which is removed then.
+ * `Authorization: Bearer …` header, which the authorization takes over.
  */
-function readAuthorization(parts: CommandParts): AuthorizationInformation | null {
+function readAuthorization(parts: CommandParts): ParsedAuthorization {
   if (parts.bearerToken != null) {
-    return { type: AuthorizationType.BEARER, token: parts.bearerToken };
+    return { auth: { type: AuthorizationType.BEARER, token: parts.bearerToken } };
   }
   if (parts.user != null) {
     const colon = parts.user.indexOf(':');
     return {
-      type: parts.isDigest ? AuthorizationType.DIGEST : AuthorizationType.BASIC,
-      username: colon === -1 ? parts.user : parts.user.slice(0, colon),
-      password: colon === -1 ? '' : parts.user.slice(colon + 1),
+      auth: {
+        type: parts.isDigest ? AuthorizationType.DIGEST : AuthorizationType.BASIC,
+        username: colon === -1 ? parts.user : parts.user.slice(0, colon),
+        password: colon === -1 ? '' : parts.user.slice(colon + 1),
+      },
     };
   }
   const bearer = /^Bearer\s+(\S.*)$/i.exec(
     findHeader(parts.headers, AutomaticHeaderKey.AUTHORIZATION) ?? ''
   );
-  if (bearer == null) return null;
-  takeHeader(parts.headers, AutomaticHeaderKey.AUTHORIZATION);
-  return { type: AuthorizationType.BEARER, token: bearer[1] };
+  if (bearer == null) return { auth: null };
+  return {
+    auth: { type: AuthorizationType.BEARER, token: bearer[1] },
+    takenHeader: AutomaticHeaderKey.AUTHORIZATION,
+  };
 }
