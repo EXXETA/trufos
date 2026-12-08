@@ -659,6 +659,77 @@ describe('selected request', () => {
       });
     });
 
+    it('warns about the local file that the body uploads', async () => {
+      const { request } = parsedCurlCommand();
+      eventService.parseCurlCommand.mockResolvedValue(
+        parsedCurlCommand({
+          request: {
+            ...request,
+            body: {
+              type: RequestBodyType.FILE,
+              filePath: '/home/me/data.json',
+              fileName: 'data.json',
+            },
+          },
+          textBody: undefined,
+        })
+      );
+
+      await ctx.store.getState().importCurlCommand('curl -d @/home/me/data.json …');
+
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+        'The cURL command uploads local files',
+        {
+          description: 'Sending the request uploads /home/me/data.json.',
+        }
+      );
+    });
+
+    it('warns with the full paths of form data files, whatever their file name', async () => {
+      const { request } = parsedCurlCommand();
+      eventService.parseCurlCommand.mockResolvedValue(
+        parsedCurlCommand({
+          request: {
+            ...request,
+            body: {
+              type: RequestBodyType.FORM_DATA,
+              fields: [
+                {
+                  key: 'doc',
+                  isActive: true,
+                  value: {
+                    type: RequestBodyType.FILE,
+                    filePath: '/home/me/.ssh/id_rsa',
+                    fileName: 'report.pdf',
+                  },
+                },
+                {
+                  key: 'note',
+                  isActive: true,
+                  value: { type: RequestBodyType.TEXT, mimeType: 'text/plain', text: 'hi' },
+                },
+                {
+                  key: 'photo',
+                  isActive: true,
+                  value: { type: RequestBodyType.FILE, filePath: 'C:\\photo.png' },
+                },
+              ],
+            },
+          },
+          textBody: undefined,
+        })
+      );
+
+      await ctx.store.getState().importCurlCommand('curl -F … -F …');
+
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+        'The cURL command uploads local files',
+        {
+          description: 'Sending the request uploads /home/me/.ssh/id_rsa, C:\\photo.png.',
+        }
+      );
+    });
+
     it('shows an error and changes nothing if the command cannot be parsed', async () => {
       const error = new DisplayableError('The quote " is not closed.', 'Invalid cURL Command');
       eventService.parseCurlCommand.mockRejectedValue(error);
