@@ -1,20 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildCurlCommand } from 'main/export/curl/curl-command';
-import { normalizeCollection } from 'shim/collection-model';
-import { makeCollection, makeRequest } from 'shim/__mocks__/collection-fixtures';
-import { DisplayableError } from 'shim/error/DisplayableError';
-import type { ParsedCurlCommand } from 'shim/event-service';
-import {
-  AuthorizationInformation,
-  AuthorizationType,
-  OAuth2ClientAuthenticationMethod,
-  OAuth2Method,
-} from 'shim/objects/auth';
-import { TrufosHeader } from 'shim/objects/headers';
-import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
-import { RequestMethod } from 'shim/objects/request-method';
-import { parseUrl } from 'shim/objects/url';
-import { parseCurlCommand } from './curl-parser';
+import { DisplayableError } from '../error/DisplayableError';
+import { AuthorizationInformation, AuthorizationType } from '../objects/auth';
+import { TrufosHeader } from '../objects/headers';
+import { RequestBodyType } from '../objects/request';
+import { RequestMethod } from '../objects/request-method';
+import { parseUrl } from '../objects/url';
+import { isCurlCommand, parseCurlCommand, type ParsedCurlCommand } from './curl-parser';
 import { INVALID_CURL_COMMAND } from './shell-words';
 
 function header(key: string, value: string): TrufosHeader {
@@ -41,6 +32,29 @@ function parsed(changes: Partial<ParsedCurlCommand['request']> = {}): ParsedCurl
 function invalidCommand(description: string): DisplayableError {
   return new DisplayableError(description, INVALID_CURL_COMMAND);
 }
+
+describe('isCurlCommand()', () => {
+  it.each([
+    ['curl', "curl 'https://api.example.com/users' \\\n  -H 'Accept: application/json'"],
+    ['curl.exe', 'curl.exe ^"https://api.example.com/users^" ^\n  -H ^"Accept: */*^"'],
+    ['curl after blanks', "\n  curl -X POST 'https://api.example.com/users'"],
+    ['CURL', 'CURL https://api.example.com/users'],
+    [
+      'curl after a comment',
+      "# The OAuth 2.0 authorization is not included.\ncurl -X GET 'https://api.example.com/users'",
+    ],
+  ])('recognizes a %s command', (_, text) => {
+    expect(isCurlCommand(text)).toBe(true);
+  });
+
+  it.each([
+    ['a URL that starts with curl', 'curl.example.com/users'],
+    ['curl without arguments', 'curl'],
+    ['another command', 'wget https://example.com'],
+  ])('does not take %s for a command', (_, text) => {
+    expect(isCurlCommand(text)).toBe(false);
+  });
+});
 
 describe('parseCurlCommand()', () => {
   it('parses a GET request', () => {
@@ -511,102 +525,6 @@ b^\^",^\^"bang^\^":^\^"wow^!^\^"^}^"`;
         }),
         textBody: BODY,
       });
-    });
-  });
-
-  describe('round trip with buildCurlCommand()', () => {
-    it.each<[string, Partial<TrufosRequest>, string?]>([
-      [
-        'the method and the query parameters',
-        { method: RequestMethod.DELETE, url: parseUrl('http://localhost/path?a=1&b=two') },
-      ],
-      [
-        'the headers',
-        { headers: [header('X-Api-Key', `it's`), header('Accept', 'application/json')] },
-      ],
-      [
-        'a text body',
-        {
-          method: RequestMethod.POST,
-          body: { type: RequestBodyType.TEXT, mimeType: 'application/json' },
-        },
-        `{"name":"it's"}`,
-      ],
-      [
-        'a file body',
-        {
-          method: RequestMethod.PUT,
-          body: {
-            type: RequestBodyType.FILE,
-            filePath: `/dir/it's.bin`,
-            fileName: `it's.bin`,
-            mimeType: 'application/octet-stream',
-          },
-        },
-      ],
-      [
-        'a form-data body',
-        {
-          method: RequestMethod.POST,
-          body: {
-            type: RequestBodyType.FORM_DATA,
-            fields: [
-              {
-                key: 'name',
-                isActive: true,
-                value: { type: RequestBodyType.TEXT, text: '@not-a-file', mimeType: 'text/plain' },
-              },
-              {
-                key: 'upload',
-                isActive: true,
-                value: {
-                  type: RequestBodyType.FILE,
-                  filePath: '/dir/a;b.png',
-                  fileName: 'a.png',
-                  mimeType: 'image/png',
-                },
-              },
-            ],
-          },
-        },
-      ],
-      ['Basic auth', { auth: { type: AuthorizationType.BASIC, username: 'u', password: 'p:w' } }],
-      ['Digest auth', { auth: { type: AuthorizationType.DIGEST, username: 'u', password: 'p' } }],
-      ['Bearer auth', { auth: { type: AuthorizationType.BEARER, token: 't' } }],
-      ['a HEAD request', { method: RequestMethod.HEAD }],
-      ['a disabled User-Agent', { disabledHeaders: ['user-agent'] }],
-    ])('keeps %s', async (_, changes, textBody) => {
-      const request = makeRequest('r', 'col', { body: { type: RequestBodyType.NONE }, ...changes });
-      const model = normalizeCollection(makeCollection('col', [request]));
-
-      const command = await buildCurlCommand(model, request, {}, textBody);
-
-      expect(parseCurlCommand(command)).toEqual({
-        ...parsed({ url: parseUrl('http://localhost'), ...changes }),
-        textBody,
-      });
-    });
-
-    it('reads the command of an OAuth 2.0 request after the comment that leaves it out', async () => {
-      const request = makeRequest('r', 'col', {
-        body: { type: RequestBodyType.NONE },
-        auth: {
-          type: AuthorizationType.OAUTH2,
-          method: OAuth2Method.CLIENT_CREDENTIALS,
-          issuerUrl: '',
-          clientId: 'id',
-          clientSecret: 'secret',
-          tokenUrl: 'http://localhost/token',
-          scope: '',
-          clientAuthenticationMethod: OAuth2ClientAuthenticationMethod.BASIC_AUTH,
-        },
-      });
-      const model = normalizeCollection(makeCollection('col', [request]));
-
-      const command = await buildCurlCommand(model, request, {});
-
-      expect(command).toMatch(/^# /);
-      expect(parseCurlCommand(command)).toEqual(parsed({ url: parseUrl('http://localhost') }));
     });
   });
 });

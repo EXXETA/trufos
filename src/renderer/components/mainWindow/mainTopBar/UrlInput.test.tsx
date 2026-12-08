@@ -161,17 +161,9 @@ describe('UrlInput', () => {
     expect(lastCall.query[1]).toEqual({ key: 'name', value: 'test', isActive: true });
   });
 
-  it.each([
-    ['curl', "curl 'https://api.example.com/users' \\\n  -H 'Accept: application/json'"],
-    ['curl.exe', 'curl.exe ^"https://api.example.com/users^" ^\n  -H ^"Accept: */*^"'],
-    ['curl after blanks', "\n  curl -X POST 'https://api.example.com/users'"],
-    ['CURL', 'CURL https://api.example.com/users'],
-    [
-      'curl after a comment',
-      "# The OAuth 2.0 authorization is not included.\ncurl -X GET 'https://api.example.com/users'",
-    ],
-  ])('should import a pasted %s command instead of inserting it', async (_, command) => {
+  it('should import a pasted cURL command instead of inserting it', async () => {
     // Arrange
+    const command = "curl 'https://api.example.com/users' \\\n  -H 'Accept: application/json'";
     const user = userEvent.setup();
     const onChangeMock = vi.fn();
     const onPasteCurlCommand = vi.fn();

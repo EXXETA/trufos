@@ -1,13 +1,25 @@
-import { AutomaticHeaderKey } from 'shim/collection-model';
-import { DisplayableError } from 'shim/error/DisplayableError';
-import type { ParsedCurlCommand } from 'shim/event-service';
-import { AuthorizationInformation, AuthorizationType } from 'shim/objects/auth';
-import { normalizeHeaderKey, TrufosHeader } from 'shim/objects/headers';
-import { FormDataBody, RequestBody, RequestBodyType } from 'shim/objects/request';
-import { RequestMethod } from 'shim/objects/request-method';
-import { parseUrl } from 'shim/objects/url';
+import { AutomaticHeaderKey, type RequestChanges } from '../collection-model';
+import { DisplayableError } from '../error/DisplayableError';
+import { AuthorizationInformation, AuthorizationType } from '../objects/auth';
+import { normalizeHeaderKey, TrufosHeader } from '../objects/headers';
+import { FormDataBody, RequestBody, RequestBodyType } from '../objects/request';
+import { RequestMethod } from '../objects/request-method';
+import { parseUrl } from '../objects/url';
 import { OPTIONS_WITH_VALUE, SHORT_OPTIONS, SILENT_OPTIONS } from './curl-options';
 import { INVALID_CURL_COMMAND, splitShellWords } from './shell-words';
+
+/** A request parsed from a cURL command, see {@link parseCurlCommand}. */
+export interface ParsedCurlCommand {
+  /** The parts of the request. All of them are set, so they replace those of a request. */
+  request: Required<RequestChanges>;
+  /** The content of the text body, if the request has one. */
+  textBody?: string;
+  /** The options of the command that Trufos does not support and ignored, as they are written. */
+  ignoredOptions: string[];
+}
+
+/** The program of a cURL command. Firefox copies commands for Windows as `curl.exe`. */
+const CURL_PROGRAM = /^curl(\.exe)?$/i;
 
 /** The content type that curl sends data (`-d`) with if the command does not set one. */
 const DEFAULT_DATA_MIME_TYPE = 'application/x-www-form-urlencoded';
@@ -83,6 +95,16 @@ function invalidCommand(description: string): DisplayableError {
 }
 
 /**
+ * Whether a text is a cURL command rather than a URL: its first word is curl, and more words follow,
+ * which a URL cannot have as it contains no whitespace. Comment lines before the command are
+ * skipped, like the one that Trufos writes before a command that leaves out the authorization.
+ */
+export function isCurlCommand(text: string): boolean {
+  const [program, ...args] = text.replace(/^(\s*#.*\n)*/, '').trim().split(/\s+/, 2);
+  return args.length > 0 && CURL_PROGRAM.test(program);
+}
+
+/**
  * Parses a cURL command into the parts of a request. The command is split into words like the shell
  * would, see {@link splitShellWords}. Options that only change what curl prints or how it transfers,
  * e.g. `-s` or `-L`, are ignored; other options that Trufos does not support are listed in the
@@ -93,7 +115,7 @@ function invalidCommand(description: string): DisplayableError {
  */
 export function parseCurlCommand(command: string): ParsedCurlCommand {
   const [program, ...args] = splitShellWords(command);
-  if (program == null || !/^curl(\.exe)?$/i.test(program)) {
+  if (program == null || !CURL_PROGRAM.test(program)) {
     throw invalidCommand('The command does not start with curl.');
   }
   const parts = collectParts(readOptions(args));

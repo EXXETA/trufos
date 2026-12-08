@@ -1,4 +1,4 @@
-import { DisplayableError } from 'shim/error/DisplayableError';
+import { DisplayableError } from '../error/DisplayableError';
 
 /** The title of the errors about a cURL command that cannot be read. */
 export const INVALID_CURL_COMMAND = 'Invalid cURL Command';
@@ -83,12 +83,12 @@ export function splitShellWords(command: string): string[] {
 
 /**
  * Whether a command is written for the Windows command prompt, judged by its first line: browsers
- * quote the first argument with `^"`, and a command over several lines ends them with `^`. A `^`
- * elsewhere, e.g. in a quoted value of a POSIX command, is no sign of it.
+ * quote the first argument after the program with `^"`, and a command over several lines ends them
+ * with `^`. A `^` elsewhere, e.g. in a quoted value of a POSIX command, is no sign of it.
  */
 function isCmdSyntax(text: string): boolean {
   const firstLine = text.trimStart().split('\n', 1)[0];
-  return /^curl(\.exe)?\s+(--url\s+)?\^"/i.test(firstLine) || /\s\^$/.test(firstLine);
+  return /^\S+\s+(--url\s+)?\^"/.test(firstLine) || /\s\^$/.test(firstLine);
 }
 
 /**

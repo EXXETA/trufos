@@ -67,7 +67,6 @@ export class RendererEventService implements IEventService {
   dispatch = createEventMethod('dispatch');
   sendRequest = createEventMethod('sendRequest');
   getRequestAsCurl = createEventMethod('getRequestAsCurl');
-  parseCurlCommand = createEventMethod('parseCurlCommand');
   abortRequest = createEventMethod('abortRequest');
   discoverOAuth2Endpoints = createEventMethod('discoverOAuth2Endpoints');
   getAppVersion = createEventMethod('getAppVersion');

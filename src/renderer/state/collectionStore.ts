@@ -40,6 +40,7 @@ import {
   newRequest,
   RequestChanges,
 } from 'shim/collection-model';
+import { parseCurlCommand } from 'shim/curl/curl-parser';
 import { FormDataBody, RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { normalizeHeaderKey, TrufosHeader } from 'shim/objects/headers';
 import { deepEqual } from '@/util/object-util';
@@ -433,11 +434,7 @@ export const createCollectionStore = (
       importCurlCommand: reported('Could not import the cURL command', async (command) => {
         const request = selectRequest(get());
         if (request == null) return;
-        const {
-          request: changes,
-          textBody,
-          ignoredOptions,
-        } = await eventService.parseCurlCommand(command);
+        const { request: changes, textBody, ignoredOptions } = parseCurlCommand(command);
         const edited = Promise.all([
           // sent first in the same step, so the imported text body replaces a pending edit
           flushModelEdits(request.id),

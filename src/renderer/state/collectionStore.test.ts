@@ -18,7 +18,6 @@ import {
 } from '@/lib/monaco/models';
 import { CollectionCommand, CommandType, normalizeCollection } from 'shim/collection-model';
 import { DisplayableError } from 'shim/error/DisplayableError';
-import type { ParsedCurlCommand } from 'shim/event-service';
 import { Collection } from 'shim/objects/collection';
 import { AuthorizationType } from 'shim/objects/auth';
 import { RequestBodyType } from 'shim/objects/request';
@@ -39,7 +38,6 @@ vi.mock('@/services/event/renderer-event-service', () => ({
       reloadCollection: vi.fn().mockResolvedValue(undefined),
       reloadCollectionIfChanged: vi.fn().mockResolvedValue(undefined),
       getRequestAsCurl: vi.fn().mockResolvedValue("curl -X GET 'http://localhost'"),
-      parseCurlCommand: vi.fn(),
     },
   },
 }));
@@ -115,20 +113,20 @@ const setup = (
 
 type Setup = ReturnType<typeof setup>;
 
-/** A POST request with a JSON body, as main parses it from a cURL command. */
-const parsedCurlCommand = (changes: Partial<ParsedCurlCommand> = {}): ParsedCurlCommand => ({
-  request: {
-    url: parseUrl('https://example.com/users?id=1'),
-    method: RequestMethod.POST,
-    headers: [{ key: 'Accept', value: '*/*', isActive: true }],
-    body: { type: RequestBodyType.TEXT, mimeType: 'application/json' },
-    auth: { type: AuthorizationType.BEARER, token: 'token' },
-    disabledHeaders: null,
-  },
-  textBody: '{"a":1}',
-  ignoredOptions: [],
-  ...changes,
-});
+/** A cURL command of a POST request with the JSON body `{"a":1}`, see {@link CURL_REQUEST}. */
+const CURL_COMMAND =
+  `curl 'https://example.com/users?id=1' -H 'Accept: */*' -H 'Content-Type: application/json' ` +
+  `-H 'Authorization: Bearer token' -d '{"a":1}'`;
+
+/** The request of {@link CURL_COMMAND}. */
+const CURL_REQUEST = {
+  url: parseUrl('https://example.com/users?id=1'),
+  method: RequestMethod.POST,
+  headers: [{ key: 'Accept', value: '*/*', isActive: true }],
+  body: { type: RequestBodyType.TEXT, mimeType: 'application/json' },
+  auth: { type: AuthorizationType.BEARER, token: 'token' },
+  disabledHeaders: null,
+};
 
 const childIds = ({ store }: Setup, parentId: string) => store.getState().childIds.get(parentId);
 
@@ -595,25 +593,21 @@ describe('selected request', () => {
     beforeEach(() => {
       ctx.store.getState().setSelectedRequest('r3');
       vi.mocked(loadEditorContent).mockClear();
-      eventService.parseCurlCommand.mockResolvedValue(parsedCurlCommand());
     });
 
     it('replaces the selected request with the parsed command and reloads its body', async () => {
-      const { request } = parsedCurlCommand();
+      await expect(ctx.store.getState().importCurlCommand(CURL_COMMAND)).resolves.toBe(true);
 
-      await expect(ctx.store.getState().importCurlCommand('curl …')).resolves.toBe(true);
-
-      expect(eventService.parseCurlCommand).toHaveBeenCalledWith('curl …');
       expect(ctx.commands()).toEqual([
-        { type: CommandType.EDIT_REQUEST, id: 'r3', changes: request },
+        { type: CommandType.EDIT_REQUEST, id: 'r3', changes: CURL_REQUEST },
         { type: CommandType.SET_TEXT_BODY, id: 'r3', text: '{"a":1}' },
       ]);
       expect(ctx.store.getState().requests.get('r3')).toMatchObject({
-        url: request.url,
+        url: CURL_REQUEST.url,
         method: RequestMethod.POST,
-        headers: request.headers,
-        body: request.body,
-        auth: request.auth,
+        headers: CURL_REQUEST.headers,
+        body: CURL_REQUEST.body,
+        auth: CURL_REQUEST.auth,
         draft: true,
       });
       expect(loadEditorContent).toHaveBeenCalledExactlyOnceWith('r3', {
@@ -624,9 +618,7 @@ describe('selected request', () => {
     });
 
     it('clears the text body if the command has none', async () => {
-      eventService.parseCurlCommand.mockResolvedValue(parsedCurlCommand({ textBody: undefined }));
-
-      await ctx.store.getState().importCurlCommand('curl …');
+      await ctx.store.getState().importCurlCommand('curl https://example.com');
 
       expect(ctx.commands().at(-1)).toEqual({
         type: CommandType.SET_TEXT_BODY,
@@ -641,18 +633,16 @@ describe('selected request', () => {
         commandsWhenFlushed = ctx.commands().length;
       });
 
-      await ctx.store.getState().importCurlCommand('curl …');
+      await ctx.store.getState().importCurlCommand(CURL_COMMAND);
 
       expect(flushModelEdits).toHaveBeenCalledWith('r3');
       expect(commandsWhenFlushed).toBe(0);
     });
 
     it('warns about the options that were ignored', async () => {
-      eventService.parseCurlCommand.mockResolvedValue(
-        parsedCurlCommand({ ignoredOptions: ['--proxy', '-X PURGE'] })
-      );
+      const command = 'curl --proxy http://proxy -X PURGE https://example.com';
 
-      await expect(ctx.store.getState().importCurlCommand('curl …')).resolves.toBe(true);
+      await expect(ctx.store.getState().importCurlCommand(command)).resolves.toBe(true);
 
       expect(toast.warning).toHaveBeenCalledExactlyOnceWith('Some cURL options were ignored', {
         description: 'Trufos does not support --proxy, -X PURGE.',
@@ -661,7 +651,6 @@ describe('selected request', () => {
 
     it('shows an error and changes nothing if the command cannot be parsed', async () => {
       const error = new DisplayableError('The quote " is not closed.', 'Invalid cURL Command');
-      eventService.parseCurlCommand.mockRejectedValue(error);
 
       await expect(ctx.store.getState().importCurlCommand('curl "…')).resolves.toBe(false);
 
@@ -1245,7 +1234,6 @@ describe('editor models', () => {
     ctx.store.getState().setSelectedRequest('r1');
     type(getBodyModel('r1'), 'typed before');
     await loadEditorContentFor('{"a":1}');
-    eventService.parseCurlCommand.mockResolvedValue(parsedCurlCommand());
     let releaseEdit: (() => void) | undefined;
     const dispatch = ctx.main.dispatch;
     ctx.main.dispatch = async (envelope) => {
@@ -1255,7 +1243,7 @@ describe('editor models', () => {
       return await dispatch(envelope);
     };
 
-    const imported = ctx.store.getState().importCurlCommand('curl …');
+    const imported = ctx.store.getState().importCurlCommand(CURL_COMMAND);
     await vi.waitFor(() => expect(releaseEdit).toBeDefined());
     // main has not applied the import yet
     type(getBodyModel('r1'), 'typed meanwhile');
@@ -1267,27 +1255,6 @@ describe('editor models', () => {
       .commands()
       .flatMap((command) => (command.type === CommandType.SET_TEXT_BODY ? [command.text] : []));
     expect(textBodies).toEqual(['typed before', '{"a":1}']);
-    expect(getBodyModel('r1').getValue()).toBe('{"a":1}');
-  });
-
-  it('sends text typed while a cURL command is parsed before the import replaces it', async () => {
-    const ctx = setup();
-    ctx.store.getState().setSelectedRequest('r1');
-    await loadEditorContentFor('{"a":1}');
-    let resolveParse!: (parsed: ParsedCurlCommand) => void;
-    eventService.parseCurlCommand.mockReturnValue(
-      new Promise((resolve) => (resolveParse = resolve))
-    );
-
-    const imported = ctx.store.getState().importCurlCommand('curl …');
-    type(getBodyModel('r1'), 'typed while parsing');
-    resolveParse(parsedCurlCommand());
-    await expect(imported).resolves.toBe(true);
-
-    const textBodies = ctx
-      .commands()
-      .flatMap((command) => (command.type === CommandType.SET_TEXT_BODY ? [command.text] : []));
-    expect(textBodies).toEqual(['typed while parsing', '{"a":1}']);
     expect(getBodyModel('r1').getValue()).toBe('{"a":1}');
   });
 

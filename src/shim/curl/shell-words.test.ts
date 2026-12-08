@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DisplayableError } from 'shim/error/DisplayableError';
+import { DisplayableError } from '../error/DisplayableError';
 import { INVALID_CURL_COMMAND, splitShellWords } from './shell-words';
 
 describe('splitShellWords()', () => {

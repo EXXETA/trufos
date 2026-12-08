@@ -1,10 +1,5 @@
 import { TrufosResponse, CollectionBase, VariableObject } from './objects';
-import type {
-  CollectionSnapshot,
-  CollectionStateEvent,
-  CommandEnvelope,
-  RequestChanges,
-} from './collection-model';
+import type { CollectionSnapshot, CollectionStateEvent, CommandEnvelope } from './collection-model';
 import type { CollectionUiStateInput } from './collection-ui-state';
 import { AppSettings } from './app-settings';
 import { HistoryEntry, HistoryEntrySummary } from './history';
@@ -128,16 +123,6 @@ export interface CurlOptions {
   includeSecrets?: boolean;
 }
 
-/** A request parsed from a cURL command, see {@link IEventService.parseCurlCommand}. */
-export interface ParsedCurlCommand {
-  /** The parts of the request. All of them are set, so they replace those of a request. */
-  request: Required<RequestChanges>;
-  /** The content of the text body, if the request has one. */
-  textBody?: string;
-  /** The options of the command that Trufos does not support and ignored, as they are written. */
-  ignoredOptions: string[];
-}
-
 export interface ImportResult {
   /** The directory the collection was imported into. Open it to make it the current one. */
   dirPath: string;
@@ -202,15 +187,6 @@ export interface IEventService {
    * @returns The command, with one argument per line.
    */
   getRequestAsCurl(requestId: string, options?: CurlOptions): Promise<string>;
-
-  /**
-   * Parse a cURL command, e.g. one copied from the devtools of a browser, into the parts of a
-   * request. Options that Trufos does not support are ignored and listed in the result.
-   * @param command The command, written for a POSIX shell or the Windows command prompt.
-   * @returns The parts of the request, see {@link ParsedCurlCommand}.
-   * @throws {DisplayableError} if the command cannot be parsed.
-   */
-  parseCurlCommand(command: string): Promise<ParsedCurlCommand>;
 
   /**
    * Abort an in-flight HTTP request started with the given abort key.
