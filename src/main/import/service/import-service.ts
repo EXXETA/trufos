@@ -1,34 +1,43 @@
 import { InternalError, InternalErrorType } from 'main/error/internal-error';
-import { Collection } from 'shim/objects/collection';
-import { PersistenceService } from 'main/persistence/service/persistence-service';
-import { sanitizeTitle, uniqueNameAsync } from 'shim/string';
-import { exists, isEmpty } from 'main/util/fs-util';
 import { PluginService } from 'main/plugin/plugin-service';
+import type { ImportResult } from 'shim/event-service';
+import {
+  type BuiltInImportStrategy,
+  type ImportOptions,
+  type ImportStrategy,
+  isBuiltInImportStrategy,
+} from 'shim/import';
 import type { ImportWarning, QualifiedId } from 'shim/plugin';
-import fs from 'node:fs/promises';
-import path from 'path';
-
-const persistenceService = PersistenceService.instance;
+import type { Importer } from './importer';
+import { PluginImporter } from './plugin-importer';
+import { ZipImporter } from './zip-importer';
 
 export class ImportService {
   public static readonly instance = new ImportService();
 
+  /** The implementations of `BUILT_IN_IMPORTERS`, one for each of them. */
+  private readonly builtInImporters: Record<BuiltInImportStrategy, Importer> = {
+    Zip: new ZipImporter(),
+  };
+
   /**
-   * Imports a third-party collection from the given file or directory
+   * Imports a collection from the given file or directory into a new directory, see
+   * `writeImportedCollection()`.
    * @param srcFilePath the file or directory to read from
-   * @param targetDirPath the directory to save the imported collection to. Will create a subdirectory based on the collection title.
-   * @param strategy the ID of the importer of a plugin to use
-   * @param title an optional title override for the imported collection
-   * @returns the imported collection
+   * @param targetDirPath the directory the user picked for the import
+   * @param strategy the built-in importer (e.g. Zip), or the ID of an importer of a plugin
+   * @param options what the user chose, including the values of the options of the importer
+   * @returns the directory of the imported collection and the problems the importer reported
    */
   public async importCollection(
     srcFilePath: string,
     targetDirPath: string,
-    strategy: QualifiedId,
-    title?: string
-  ): Promise<{ collection: Collection; warnings: ImportWarning[] }> {
-    // select importer
-    const importer = await PluginService.instance.getImporter(strategy);
+    strategy: ImportStrategy,
+    options: ImportOptions
+  ): Promise<ImportResult> {
+    const importer = isBuiltInImportStrategy(strategy)
+      ? this.builtInImporters[strategy]
+      : await this.getPluginImporter(strategy);
     if (importer === undefined) {
       throw new InternalError(
         InternalErrorType.UNSUPPORTED_IMPORT_STRATEGY,
@@ -36,58 +45,26 @@ export class ImportService {
       );
     }
 
-    // read and parse into Trufos collection
-    logger.info(`Importing collection from "${srcFilePath}" using strategy "${strategy}"`);
-    const warnings: ImportWarning[] = [];
-    const collection = await importer.importCollection(srcFilePath, (warning) => {
-      logger.warn(`Import warning: ${warning.message}`, warning);
-      warnings.push(warning);
+    // the values of the settings may be secret, so only their IDs are logged
+    logger.info(`Importing collection from "${srcFilePath}" using strategy "${strategy}"`, {
+      settings: Object.keys(options.settings),
     });
-
-    // set directory
-    collection.title = title || collection.title;
-    const dirPath = await this.getCollectionDirPath(targetDirPath, collection.title);
-    collection.dirPath = dirPath;
-    const dirExistedBefore = await exists(dirPath);
-
-    // serialize onto FS
-    try {
-      await persistenceService.saveCollection(collection, true);
-    } catch (error) {
-      await fs.rm(dirPath, { recursive: true, force: true }).catch(() => {});
-      if (dirExistedBefore) await fs.mkdir(dirPath, { recursive: true }).catch(() => {});
-      throw error;
-    }
-
-    logger.info('Successfully imported collection', collection.id);
-    return { collection, warnings };
-  }
-
-  /**
-   * Determines the directory the imported collection is written to. An empty or missing target
-   * directory becomes the collection directory itself, because nesting another directory inside
-   * a directory that the user picked for this very import would not be useful. A used target
-   * directory gets a subdirectory named after the collection, suffixed with a counter if that
-   * name is taken, so that no existing data is ever overwritten.
-   * @param targetDirPath the target directory of the import
-   * @param title the title of the imported collection
-   * @returns the directory to write the collection to, empty or not existing yet
-   */
-  private async getCollectionDirPath(targetDirPath: string, title: string) {
-    if (await this.isUsableCollectionDir(targetDirPath)) return targetDirPath;
-
-    const dirName = await uniqueNameAsync(
-      sanitizeTitle(title),
-      async (name) => !(await this.isUsableCollectionDir(path.join(targetDirPath, name)))
+    const warnings: ImportWarning[] = [];
+    const dirPath = await importer.importCollection(
+      srcFilePath,
+      targetDirPath,
+      options,
+      (warning) => {
+        logger.warn(`Import warning: ${warning.message}`, warning);
+        warnings.push(warning);
+      }
     );
-    return path.join(targetDirPath, dirName);
+    logger.info(`Successfully imported collection to "${dirPath}"`);
+    return { dirPath, warnings };
   }
 
-  /**
-   * @param dirPath the directory to check
-   * @returns true if the directory is empty or does not exist yet, false otherwise
-   */
-  private async isUsableCollectionDir(dirPath: string) {
-    return await isEmpty(dirPath).catch(() => true);
+  private async getPluginImporter(strategy: QualifiedId) {
+    const importer = await PluginService.instance.getImporter(strategy);
+    return importer && new PluginImporter(importer);
   }
 }

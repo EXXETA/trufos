@@ -8,17 +8,18 @@ import { Plus } from 'lucide-react';
 import { FilePicker } from '@/components/ui/file-picker';
 import { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { FolderPlusIcon, FolderSearchIcon } from '@/components/icons';
-import type { IndexedImporter, QualifiedId } from 'shim/plugin';
+import { BUILT_IN_IMPORTERS, type ImporterInfo, type ImportStrategy } from 'shim/import';
 import { selectPluginContributions, usePluginStore } from '@/state/pluginStore';
 import { showError } from '@/error/errorHandler';
 import { showWarningsToast } from '@/components/shared/WarningsToast';
 import { FlowSeparator } from '@/components/shared/FlowSeparator';
+import { filledInSettings, OptionField } from '@/components/shared/OptionField';
 import { describeFileTypes, ImportExportDialog } from '@/components/shared/ImportExportDialog';
 
 const eventService = RendererEventService.instance;
 
-/** A tab of the import dialog: opening a Trufos collection, or an importer of a plugin. */
-type ImportTab = 'Trufos' | QualifiedId;
+/** A tab of the import dialog: opening a Trufos collection, or an importer. */
+type ImportTab = 'Trufos' | ImportStrategy;
 
 interface TitleInputProps {
   value: string;
@@ -41,17 +42,10 @@ const TitleInput: React.FC<TitleInputProps> = ({ value, onChange }) => {
 interface ImportTargetProps {
   targetEntry?: DroppedEntryInfo;
   onTargetEntryChange: (entry?: DroppedEntryInfo) => void;
-  title: string;
-  onTitleChange: (title: string) => void;
 }
 
-/** Where an imported collection is written to and its name, shown below the source. */
-const ImportTarget: React.FC<ImportTargetProps> = ({
-  targetEntry,
-  onTargetEntryChange,
-  title,
-  onTitleChange,
-}) => {
+/** Where an imported collection is written to, shown below the source. */
+const ImportTarget: React.FC<ImportTargetProps> = ({ targetEntry, onTargetEntryChange }) => {
   return (
     <>
       <FlowSeparator />
@@ -65,13 +59,12 @@ const ImportTarget: React.FC<ImportTargetProps> = ({
         mode={{ type: 'directory' }}
         controlled
       />
-      <TitleInput value={title} onChange={onTitleChange} />
     </>
   );
 };
 
 interface ImportSourceProps {
-  importer: IndexedImporter;
+  importer: ImporterInfo;
   srcEntry?: DroppedEntryInfo;
   onSrcEntryChange: (entry?: DroppedEntryInfo) => void;
 }
@@ -112,25 +105,28 @@ const ImportSource: React.FC<ImportSourceProps> = ({
 
 export const CollectionImport: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { changeCollection } = useCollectionActions();
-  const { importers } = usePluginStore(selectPluginContributions);
+  const { importers: pluginImporters } = usePluginStore(selectPluginContributions);
+  const importers: ImporterInfo[] = [...BUILT_IN_IMPORTERS, ...pluginImporters];
 
   const [strategy, setStrategy] = useState<ImportTab>('Trufos');
   const [srcEntry, setSrcEntry, resetSrcEntry] = useStateResettable<DroppedEntryInfo>();
   const [targetEntry, setTargetEntry, resetTargetEntry] = useStateResettable<DroppedEntryInfo>();
   const [title, setTitle, resetTitle] = useStateResettable('');
+  const [values, setValues, resetValues] = useStateResettable<Record<string, string>>({});
   const [isImporting, setIsImporting, resetIsImporting] = useStateResettable(false);
 
   const importer = importers.find(({ id }) => id === strategy);
+  const keepsTitle = importer?.keepsTitle ?? false;
 
+  const hasTitle = keepsTitle || title?.trim() !== '';
   const canImport =
-    srcEntry &&
-    (strategy === 'Trufos' || (targetEntry != null && title?.trim() !== '')) &&
-    !isImporting;
+    srcEntry && (strategy === 'Trufos' || (targetEntry != null && hasTitle)) && !isImporting;
 
   useEffect(() => {
     resetSrcEntry();
     resetTargetEntry();
     resetTitle();
+    resetValues();
     resetIsImporting();
   }, [strategy]);
 
@@ -143,12 +139,12 @@ export const CollectionImport: React.FC<{ onClose: () => void }> = ({ onClose })
           srcEntry!.path,
           targetEntry!.path,
           strategy,
-          title!
+          { title: keepsTitle ? undefined : title, settings: filledInSettings(values ?? {}) }
         );
         dirPath = result.dirPath;
         showWarningsToast(
           'Import incomplete',
-          `Collection imported, but ${result.warnings.length} item(s) were skipped because Trufos can only import supported HTTP requests.`,
+          `Collection imported, but ${result.warnings.length} item(s) were skipped.`,
           result.warnings
         );
       } catch (e) {
@@ -161,7 +157,7 @@ export const CollectionImport: React.FC<{ onClose: () => void }> = ({ onClose })
     const opened = await changeCollection(dirPath);
     setIsImporting(false);
     if (opened) onClose();
-  }, [srcEntry, targetEntry, strategy, title, onClose, changeCollection]);
+  }, [srcEntry, targetEntry, strategy, title, keepsTitle, values, onClose, changeCollection]);
 
   return (
     <ImportExportDialog
@@ -199,12 +195,16 @@ export const CollectionImport: React.FC<{ onClose: () => void }> = ({ onClose })
         importer && (
           <>
             <ImportSource importer={importer} srcEntry={srcEntry} onSrcEntryChange={setSrcEntry} />
-            <ImportTarget
-              targetEntry={targetEntry}
-              onTargetEntryChange={setTargetEntry}
-              title={title ?? ''}
-              onTitleChange={setTitle}
-            />
+            {importer.options?.map((option) => (
+              <OptionField
+                key={option.id}
+                option={option}
+                value={values?.[option.id] ?? ''}
+                onChange={(value) => setValues({ ...values, [option.id]: value })}
+              />
+            ))}
+            <ImportTarget targetEntry={targetEntry} onTargetEntryChange={setTargetEntry} />
+            {!keepsTitle && <TitleInput value={title ?? ''} onChange={setTitle} />}
           </>
         )
       )}

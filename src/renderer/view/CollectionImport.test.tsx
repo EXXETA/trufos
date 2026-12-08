@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedImporter } from 'shim/plugin';
 import { usePluginStore } from '@/state/pluginStore';
 import { CollectionImport } from './CollectionImport';
 
-const eventService = vi.hoisted(() => ({ showOpenDialog: vi.fn() }));
+const eventService = vi.hoisted(() => ({ showOpenDialog: vi.fn(), importCollection: vi.fn() }));
 
 const changeCollection = vi.hoisted(() => vi.fn());
 
@@ -91,5 +91,55 @@ describe('CollectionImport', () => {
 
     expect(screen.getByText('Select Hoppscotch collection directory')).toBeTruthy();
     expect(screen.getByText('Select directory for new collection')).toBeTruthy();
+  });
+
+  describe('ZIP', () => {
+    beforeEach(() => {
+      vi.stubGlobal('electron', { getAbsoluteFilePath: (file: File) => `/${file.name}` });
+      eventService.importCollection.mockResolvedValue({ dirPath: '/target', warnings: [] });
+      changeCollection.mockResolvedValue(true);
+    });
+
+    /** Picks the archive with the file input and the target directory with the native dialog. */
+    async function pickArchiveAndTarget() {
+      await userEvent.click(screen.getByRole('tab', { name: 'ZIP' }));
+      await userEvent.upload(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        new File(['zip'], 'export.zip', { type: 'application/zip' })
+      );
+      eventService.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/target'] });
+      await userEvent.click(
+        screen.getByRole('button', { name: /Select directory for new collection/ })
+      );
+    }
+
+    it('imports an archive with its own title and without a password', async () => {
+      const onClose = vi.fn();
+      render(<CollectionImport onClose={onClose} />);
+
+      await pickArchiveAndTarget();
+
+      expect(screen.queryByPlaceholderText('Name of the new collection')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Complete Import' }));
+      expect(eventService.importCollection).toHaveBeenCalledWith('/export.zip', '/target', 'Zip', {
+        title: undefined,
+        settings: {},
+      });
+      expect(changeCollection).toHaveBeenCalledWith('/target');
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it('passes the password of an encrypted archive', async () => {
+      render(<CollectionImport onClose={vi.fn()} />);
+
+      await pickArchiveAndTarget();
+      await userEvent.type(screen.getByLabelText('Password (if encrypted)'), 'pw');
+      await userEvent.click(screen.getByRole('button', { name: 'Complete Import' }));
+
+      expect(eventService.importCollection).toHaveBeenCalledWith('/export.zip', '/target', 'Zip', {
+        title: undefined,
+        settings: { password: 'pw' },
+      });
+    });
   });
 });

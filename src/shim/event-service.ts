@@ -3,9 +3,10 @@ import type { CollectionSnapshot, CollectionStateEvent, CommandEnvelope } from '
 import type { CollectionUiStateInput } from './collection-ui-state';
 import { AppSettings } from './app-settings';
 import { HistoryEntry, HistoryEntrySummary } from './history';
-import type { PluginsSnapshot, QualifiedId } from './plugin/contributions';
+import type { PluginsSnapshot } from './plugin/contributions';
 import type { ExportOptions, ExportWarning, ImportWarning } from './plugin/host';
 import type { ExportStrategy } from './export';
+import type { ImportOptions, ImportStrategy } from './import';
 import type { McpServerStatus } from './mcp';
 import type { SerializedDisplayableError } from './error/DisplayableError';
 import type { LogEntry } from './logger';
@@ -279,18 +280,18 @@ export interface IEventService {
 
   /**
    * Import a collection from a source file into a target directory using the given strategy.
-   * The target directory must exist. A new directory will be created inside it using the
-   * collection name (or the name the user provides) similar to createCollection semantics.
+   * An empty or missing target directory becomes the collection directory, otherwise a new
+   * directory is created inside it, named after the collection (or the title the user provides).
    * @param srcFilePath The path to the collection export file (e.g. Postman JSON file).
-   * @param targetDirPath The existing directory that will contain the imported collection directory.
-   * @param strategy The {@link QualifiedId} of the importer of a plugin to use.
-   * @param title
+   * @param targetDirPath The directory that will contain the imported collection.
+   * @param strategy The built-in importer (e.g. Zip), or the ID of an importer of a plugin.
+   * @param options What the user chose, e.g. the title of the new collection.
    */
   importCollection(
     srcFilePath: string,
     targetDirPath: string,
-    strategy: QualifiedId,
-    title?: string
+    strategy: ImportStrategy,
+    options: ImportOptions
   ): Promise<ImportResult>;
 
   /**

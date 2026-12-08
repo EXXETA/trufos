@@ -353,7 +353,7 @@ Responsibilities:
    returned `PluginInstance` is cached. Activation errors disable the plugin for the session.
 5. **Routing.** `ImportService`, `ExportService`, `HttpService` (hooks), `MenuBuilder` and the
    command palette ask the service by id. Bundled, built-in behaviour that is not moved to a plugin
-   (the Zip exporter) is registered the same way, so there is one code path.
+   (the Zip exporter and importer) is registered the same way, so there is one code path.
 6. **State.** `userData/plugins.json` through `JsonFile` with a version and migrators, like
    `settings.json`: per plugin `enabled`, installed version and source (`bundled` or `downloaded`).
 
@@ -483,6 +483,14 @@ Decisions taken while building stage 1, with the reasoning, so they are not reop
   stage 2 unzips downloaded plugins with it. It implements the same `CollectionExporter` interface as
   plugin exporters, declares its `password` option in `BUILT_IN_EXPORTERS` and is registered as the
   built-in `Zip` strategy.
+- **The Zip importer as a plugin.** The counterpart of the Zip exporter unzips an archive as it
+  is into the collection directory and encrypts the plaintext secrets with the key of this
+  machine. A plugin importer returns an in-memory `Collection` that the host saves, which would
+  hold every body in memory and needs the `secrets` permission. Like the exporter, it declares its
+  `password` option in `BUILT_IN_IMPORTERS` (`shim/import.ts`), which the import dialog renders
+  like the options of exporters, and is registered as the built-in `Zip` strategy of
+  `ImportService`. Plugin importers are wrapped in a `PluginImporter` that saves their collection,
+  so `ImportService` has one code path for both.
 - **`engine` as a major version only.** `SemVer.satisfies()` in `main/util/semver.ts` matches exact
   versions and caret ranges, so a plugin can require the minor version that added an API it uses.
 

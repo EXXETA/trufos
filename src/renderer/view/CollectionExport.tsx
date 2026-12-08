@@ -1,13 +1,12 @@
-import { type ChangeEvent, type ReactElement, useState } from 'react';
+import { type ReactElement, useState } from 'react';
 import { Download, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { SecretInput } from '@/components/ui/secret-input';
 import { FilePicker } from '@/components/ui/file-picker';
 import type { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { FolderPlusIcon } from '@/components/icons';
 import { FlowSeparator } from '@/components/shared/FlowSeparator';
+import { filledInSettings, OptionField } from '@/components/shared/OptionField';
 import { describeFileTypes, ImportExportDialog } from '@/components/shared/ImportExportDialog';
 import { showWarningsToast } from '@/components/shared/WarningsToast';
 import { toast } from '@/components/ui/sonner';
@@ -17,7 +16,6 @@ import { selectPluginContributions, usePluginStore } from '@/state/pluginStore';
 import { showError } from '@/error/errorHandler';
 import { cn } from '@/lib/utils';
 import { BUILT_IN_EXPORTERS, type ExporterInfo } from 'shim/export';
-import type { ExportOptionContribution } from 'shim/plugin';
 import { sanitizeTitle } from 'shim/string';
 
 const eventService = RendererEventService.instance;
@@ -30,32 +28,6 @@ interface ExporterInput {
   /** The file or directory to export to. */
   target?: DroppedEntryInfo;
 }
-
-interface ExportOptionFieldProps {
-  option: ExportOptionContribution;
-  value: string;
-  onChange: (value: string) => void;
-}
-
-/** A field for an option an exporter declares. */
-const ExportOptionField = ({ option, value, onChange }: ExportOptionFieldProps): ReactElement => {
-  const id = `export-option-${option.id}`;
-  const props = {
-    id,
-    value,
-    placeholder: option.placeholder,
-    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
-  };
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {option.label}
-      </label>
-      {option.type === 'secret' ? <SecretInput secret {...props} /> : <Input {...props} />}
-      {option.description && <p className="text-muted-foreground text-xs">{option.description}</p>}
-    </div>
-  );
-};
 
 interface ExportTargetProps {
   exporter: ExporterInfo;
@@ -142,7 +114,7 @@ export const CollectionExport = ({ onClose }: CollectionExportProps): ReactEleme
     try {
       const { warnings } = await eventService.exportCollection(dirPath, target.path, exporter.id, {
         includeSecrets: exportsSecrets,
-        settings: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')),
+        settings: filledInSettings(values),
       });
       if (warnings.length === 0) {
         toast.success('Collection exported', { description: target.path });
@@ -184,7 +156,7 @@ export const CollectionExport = ({ onClose }: CollectionExportProps): ReactEleme
       }
     >
       {exporter.options.map((option) => (
-        <ExportOptionField
+        <OptionField
           key={option.id}
           option={option}
           value={values[option.id] ?? ''}
