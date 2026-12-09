@@ -17,6 +17,7 @@ import {
   ModelPersistence,
 } from '@/lib/monaco/models';
 import { showError } from '@/error/errorHandler';
+import { toast } from '@/components/ui/sonner';
 import {
   CollectionCommand,
   CollectionInfo,
@@ -39,6 +40,7 @@ import {
   newRequest,
   RequestChanges,
 } from 'shim/collection-model';
+import { parseCurlCommand } from 'shim/curl/curl-parser';
 import { FormDataBody, RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { normalizeHeaderKey, TrufosHeader } from 'shim/objects/headers';
 import { deepEqual } from '@/util/object-util';
@@ -427,6 +429,28 @@ export const createCollectionStore = (
       copyRequestAsCurl: reported('Could not copy the request as cURL', async (id, options) => {
         await flushModelEdits(id);
         await navigator.clipboard.writeText(await eventService.getRequestAsCurl(id, options));
+      }),
+
+      importCurlCommand: reported('Could not import the cURL command', async (command) => {
+        const request = selectRequest(get());
+        if (request == null) return;
+        const { request: changes, textBody, ignoredOptions } = parseCurlCommand(command);
+        const edited = Promise.all([
+          // sent first in the same step, so the imported text body replaces a pending edit
+          flushModelEdits(request.id),
+          dispatch({ type: CommandType.EDIT_REQUEST, id: request.id, changes }),
+          dispatch({ type: CommandType.SET_TEXT_BODY, id: request.id, text: textBody ?? '' }),
+        ]);
+        // like when discarding, text typed meanwhile is replaced instead of sent
+        await Promise.all([
+          edited,
+          loadEditorContent(request.id, { only: 'body', after: edited.catch(() => undefined) }),
+        ]);
+        if (ignoredOptions.length > 0) {
+          toast.warning('Some cURL options were ignored', {
+            description: `Trufos does not support ${ignoredOptions.join(', ')}.`,
+          });
+        }
       }),
 
       discardChanges: reported('Could not discard the changes', async () => {

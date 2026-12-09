@@ -15,6 +15,7 @@ import {
   getSentHeaders,
   resolveAuthorization,
 } from 'shim/collection-model';
+import { CURL_DEFAULT_HEADERS } from 'shim/curl/curl-parser';
 import { DisplayableError } from 'shim/error/DisplayableError';
 import type { CurlOptions } from 'shim/event-service';
 import { AuthorizationInformationNoInherit, AuthorizationType } from 'shim/objects/auth';
@@ -28,15 +29,6 @@ import { buildUrl } from 'shim/objects/url';
  * and put on the clipboard, so larger bodies are refused.
  */
 export const MAX_CURL_TEXT_BODY_SIZE = 1024 * 1024;
-
-/**
- * The automatic headers that curl sets itself. If a request disables one of them, the command
- * blanks it out, so curl does not send it either.
- */
-const CURL_DEFAULT_HEADERS = new Set([
-  AutomaticHeaderKey.CONTENT_TYPE,
-  AutomaticHeaderKey.USER_AGENT,
-]);
 
 /** Quotes a value for a POSIX shell: in single quotes, which cannot be escaped within them. */
 export function shellQuote(value: string): string {

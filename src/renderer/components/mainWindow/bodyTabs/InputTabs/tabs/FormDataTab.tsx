@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/table';
 import { useCollectionActions, useCollectionStore } from '@/state/collectionStore';
 import { FileBody, FormDataBody, RequestBodyType } from 'shim/objects/request';
+import { TEXT_MIME_TYPE } from 'shim/mime-type';
 import { FilePicker } from '@/components/ui/file-picker';
 import { DroppedEntryInfo } from '@/components/ui/file-drop-zone';
 import { Paperclip, Type } from 'lucide-react';
@@ -32,7 +33,9 @@ export const FormDataTab = () => {
     if (field.value.type === RequestBodyType.TEXT) {
       updateFormDataField(index, { value: { type: RequestBodyType.FILE } });
     } else {
-      updateFormDataField(index, { value: { type: RequestBodyType.TEXT, mimeType: 'text/plain' } });
+      updateFormDataField(index, {
+        value: { type: RequestBodyType.TEXT, mimeType: TEXT_MIME_TYPE },
+      });
     }
   };
 
@@ -147,7 +150,7 @@ export const FormDataTab = () => {
                               value: {
                                 type: RequestBodyType.TEXT,
                                 text: e.target.value,
-                                mimeType: 'text/plain',
+                                mimeType: TEXT_MIME_TYPE,
                               },
                             })
                           }

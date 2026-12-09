@@ -15,6 +15,7 @@ import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { RequestMethod } from 'shim/objects/request-method';
 import { parseUrl } from 'shim/objects/url';
 import { DisplayableError } from 'shim/error/DisplayableError';
+import { parseCurlCommand, type ParsedCurlCommand } from 'shim/curl/curl-parser';
 import type { ResolveVariablesOptions } from 'main/environment/service/variable-resolver';
 import {
   buildCurlCommand,
@@ -426,5 +427,111 @@ describe('getRequestAsCurl()', () => {
     mockCollection('x'.repeat(MAX_CURL_TEXT_BODY_SIZE + 1));
 
     await expect(getRequestAsCurl('r')).rejects.toThrow(DisplayableError);
+  });
+});
+
+describe('round trip with parseCurlCommand()', () => {
+  /** The result for `curl http://localhost`, with the given changes. */
+  function parsed(changes: Partial<TrufosRequest>, textBody?: string): ParsedCurlCommand {
+    return {
+      request: {
+        url: parseUrl('http://localhost'),
+        method: RequestMethod.GET,
+        headers: [],
+        body: NO_BODY,
+        auth: null,
+        disabledHeaders: null,
+        ...changes,
+      },
+      textBody,
+      ignoredOptions: [],
+    };
+  }
+
+  it.each<[string, Partial<TrufosRequest>, string?]>([
+    [
+      'the method and the query parameters',
+      { method: RequestMethod.DELETE, url: parseUrl('http://localhost/path?a=1&b=two') },
+    ],
+    [
+      'the headers',
+      {
+        headers: [
+          { key: 'X-Api-Key', value: `it's`, isActive: true },
+          { key: 'Accept', value: 'application/json', isActive: true },
+        ],
+      },
+    ],
+    [
+      'a text body',
+      {
+        method: RequestMethod.POST,
+        body: { type: RequestBodyType.TEXT, mimeType: 'application/json' },
+      },
+      `{"name":"it's"}`,
+    ],
+    [
+      'a file body',
+      {
+        method: RequestMethod.PUT,
+        body: {
+          type: RequestBodyType.FILE,
+          filePath: `/dir/it's.bin`,
+          fileName: `it's.bin`,
+          mimeType: 'application/octet-stream',
+        },
+      },
+    ],
+    [
+      'a form-data body',
+      {
+        method: RequestMethod.POST,
+        body: {
+          type: RequestBodyType.FORM_DATA,
+          fields: [
+            {
+              key: 'name',
+              isActive: true,
+              value: { type: RequestBodyType.TEXT, text: '@not-a-file', mimeType: 'text/plain' },
+            },
+            {
+              key: 'upload',
+              isActive: true,
+              value: {
+                type: RequestBodyType.FILE,
+                filePath: '/dir/a;b.png',
+                fileName: 'a.png',
+                mimeType: 'image/png',
+              },
+            },
+          ],
+        },
+      },
+    ],
+    ['Basic auth', { auth: { type: AuthorizationType.BASIC, username: 'u', password: 'p:w' } }],
+    ['Digest auth', { auth: { type: AuthorizationType.DIGEST, username: 'u', password: 'p' } }],
+    ['Bearer auth', { auth: { type: AuthorizationType.BEARER, token: 't' } }],
+    ['a HEAD request', { method: RequestMethod.HEAD }],
+    ['a disabled User-Agent', { disabledHeaders: ['user-agent'] }],
+  ])('keeps %s', async (_, changes, textBody) => {
+    expect(parseCurlCommand(await curl(changes, textBody))).toEqual(parsed(changes, textBody));
+  });
+
+  it('reads the command of an OAuth 2.0 request after the comment that leaves it out', async () => {
+    const command = await curl({
+      auth: {
+        type: AuthorizationType.OAUTH2,
+        method: OAuth2Method.CLIENT_CREDENTIALS,
+        issuerUrl: '',
+        clientId: 'id',
+        clientSecret: 'secret',
+        tokenUrl: 'http://localhost/token',
+        scope: '',
+        clientAuthenticationMethod: OAuth2ClientAuthenticationMethod.BASIC_AUTH,
+      },
+    });
+
+    expect(command).toMatch(/^# /);
+    expect(parseCurlCommand(command)).toEqual(parsed({}));
   });
 });
