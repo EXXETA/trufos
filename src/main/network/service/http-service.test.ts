@@ -859,6 +859,7 @@ describe('HttpService', () => {
     // Assert
     expect(dispatchers.get).toHaveBeenCalledWith({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: { noProxy: '' },
       clientCertificate,
     });
@@ -892,8 +893,40 @@ describe('HttpService', () => {
     // Assert
     expect(dispatchers.get).toHaveBeenCalledWith({
       verifyTlsCertificates: false,
+      requestTimeoutSeconds: 300,
       proxy: { noProxy: '' },
     });
+  });
+
+  it('fetchAsync() should use the request timeout of the app settings', async () => {
+    // Arrange
+    const url = new URL('https://example.com/api/slow');
+    mockAgent.get(url.origin).intercept({ path: url.pathname }).reply(200, 'OK');
+    const dispatchers = { get: vi.fn(async (): Promise<Dispatcher> => mockAgent) };
+    const httpService = new HttpService(dispatchers);
+    vi.spyOn(SettingsService.instance, 'settings', 'get').mockReturnValue({
+      ...DEFAULT_APP_SETTINGS,
+      requestTimeoutSeconds: 900,
+    });
+    const request: TrufosRequest = {
+      id: randomUUID(),
+      parentId: randomUUID(),
+      type: 'request',
+      lastModified: 0,
+      title: 'Slow Request',
+      url: parseUrl(url.toString()),
+      method: RequestMethod.GET,
+      headers: [],
+      body: { type: RequestBodyType.TEXT, mimeType: 'text/plain' },
+    };
+
+    // Act
+    await httpService.fetchAsync(await prepare(request), recorder);
+
+    // Assert
+    expect(dispatchers.get).toHaveBeenCalledWith(
+      expect.objectContaining({ requestTimeoutSeconds: 900 })
+    );
   });
 
   it('fetchAsync() should send the request through the proxy of the app settings', async () => {
@@ -929,6 +962,7 @@ describe('HttpService', () => {
     // Assert
     expect(dispatchers.get).toHaveBeenCalledWith({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: { url: 'http://proxy.example.com:8080', noProxy: 'localhost' },
     });
   });
@@ -963,6 +997,7 @@ describe('HttpService', () => {
     expect(session.defaultSession.resolveProxy).toHaveBeenCalledWith(url.toString());
     expect(dispatchers.get).toHaveBeenCalledWith({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: { url: 'http://system:3128', noProxy: '' },
     });
   });

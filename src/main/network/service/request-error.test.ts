@@ -1,4 +1,9 @@
-import { ProxyMode, type ProxySettings, VERIFY_TLS_CERTIFICATES_LABEL } from 'shim/app-settings';
+import {
+  ProxyMode,
+  type ProxySettings,
+  REQUEST_TIMEOUT_LABEL,
+  VERIFY_TLS_CERTIFICATES_LABEL,
+} from 'shim/app-settings';
 import { describe, it, expect } from 'vitest';
 import { errors } from 'undici';
 import { DisplayableError } from 'shim/error/DisplayableError';
@@ -68,6 +73,24 @@ describe('mapRequestError', () => {
     ])('maps timeout code %s', (code) => {
       expect(mapRequestError(systemError(code), OFF).title).toBe('Request Timed Out');
     });
+
+    it.each(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])(
+      'points to the request timeout of the app settings for %s',
+      (code) => {
+        expect(mapRequestError(systemError(code), OFF).description).toContain(
+          `"${REQUEST_TIMEOUT_LABEL}" in the app settings`
+        );
+      }
+    );
+
+    it.each(['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'])(
+      'does not point to the request timeout for the connect timeout %s',
+      (code) => {
+        expect(mapRequestError(systemError(code), OFF).description).not.toContain(
+          REQUEST_TIMEOUT_LABEL
+        );
+      }
+    );
   });
 
   describe('invalid URL', () => {

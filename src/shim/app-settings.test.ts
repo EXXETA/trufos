@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AppSettings, ProxyMode, ProxyUrl } from './app-settings';
+import { AppSettings, MAX_REQUEST_TIMEOUT_SECONDS, ProxyMode, ProxyUrl } from './app-settings';
 
 describe('AppSettings', () => {
   it('turns the proxy off for settings stored before it existed', () => {
@@ -12,6 +12,24 @@ describe('AppSettings', () => {
     const proxy = { mode: ProxyMode.OFF, url: 'http://proxy:8080', noProxy: 'localhost' };
 
     expect(AppSettings.parse({ proxy }).proxy).toEqual(proxy);
+  });
+});
+
+describe('AppSettings.requestTimeoutSeconds', () => {
+  it('waits 300 seconds for settings stored before it existed', () => {
+    const settings = AppSettings.parse({ theme: 'dark', verifyTlsCertificates: true });
+
+    expect(settings.requestTimeoutSeconds).toBe(300);
+  });
+
+  it.each([0, 1, 300, MAX_REQUEST_TIMEOUT_SECONDS])('accepts %i seconds', (seconds) => {
+    expect(AppSettings.parse({ requestTimeoutSeconds: seconds }).requestTimeoutSeconds).toBe(
+      seconds
+    );
+  });
+
+  it.each([-1, 2.5, MAX_REQUEST_TIMEOUT_SECONDS + 1])('refuses %d seconds', (seconds) => {
+    expect(AppSettings.safeParse({ requestTimeoutSeconds: seconds }).success).toBe(false);
   });
 });
 

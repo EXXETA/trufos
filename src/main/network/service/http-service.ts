@@ -359,9 +359,11 @@ export class HttpService {
    * @param url the URL of the request, which the system proxy depends on
    */
   private async getDispatcher(model: CollectionModel, url: string): Promise<Dispatcher> {
-    const { verifyTlsCertificates, proxy } = SettingsService.instance.settings;
+    const { verifyTlsCertificates, requestTimeoutSeconds, proxy } =
+      SettingsService.instance.settings;
     return await this.dispatchers.get({
       verifyTlsCertificates,
+      requestTimeoutSeconds,
       proxy: await resolveProxy(proxy, url),
       clientCertificate: model.collection.clientCertificate,
     });
