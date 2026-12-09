@@ -8,6 +8,7 @@ import {
 import { HttpService } from 'main/network/service/http-service';
 import type { TrufosResponse, IEventService, ImportResult } from 'shim';
 import type { ExportStrategy } from 'shim/export';
+import type { ImportOptions, ImportStrategy } from 'shim/import';
 import { AppSettings } from 'shim/app-settings';
 import {
   MainProcessEvent,
@@ -32,7 +33,7 @@ import { DisplayableError } from 'shim/error/DisplayableError';
 import { HistoryService } from 'main/history/history-service';
 import type { HistoryEntry, HistoryEntrySummary } from 'shim/history';
 import { PluginService } from 'main/plugin/plugin-service';
-import type { ExportOptions, PluginsSnapshot, QualifiedId } from 'shim/plugin';
+import type { ExportOptions, PluginsSnapshot } from 'shim/plugin';
 import { McpServerService } from 'main/mcp/mcp-server-service';
 import { McpAccessToken } from 'main/mcp/access-token';
 import type { McpServerStatus } from 'shim/mcp';
@@ -248,16 +249,10 @@ export class MainEventService implements IEventService {
   async importCollection(
     srcFilePath: string,
     targetDirPath: string,
-    strategy: QualifiedId,
-    title?: string
+    strategy: ImportStrategy,
+    options: ImportOptions
   ): Promise<ImportResult> {
-    const { collection, warnings } = await importService.importCollection(
-      srcFilePath,
-      targetDirPath,
-      strategy,
-      title
-    );
-    return { dirPath: collection.dirPath, warnings };
+    return await importService.importCollection(srcFilePath, targetDirPath, strategy, options);
   }
 
   async exportCollection(
