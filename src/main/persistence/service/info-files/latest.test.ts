@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CollectionInfoFile, InfoFile, RequestInfoFile, toInfoFile } from './latest';
+import {
+  CollectionInfoFile,
+  extractSecrets,
+  InfoFile,
+  RequestInfoFile,
+  toInfoFile,
+} from './latest';
 import COLLECTION_INFO_FILE from '../../../../../examples/collection/collection.json';
 import REQUEST_INFO_FILE from '../../../../../examples/collection/echo/request.json';
 import type { CollectionInfo, FolderInfo } from 'shim/collection-model';
@@ -86,5 +92,43 @@ describe('toInfoFile', async () => {
     // Assert
     expect('type' in actualInfoFile).toBe(false);
     expect('parentId' in actualInfoFile).toBe(false);
+  });
+});
+
+describe('extractSecrets', () => {
+  const folder = (variables?: FolderInfo['variables']): FolderInfo => ({
+    type: 'folder',
+    id: 'folder-id',
+    parentId: 'collection-id',
+    title: 'Folder',
+    lastModified: 0,
+    variables,
+  });
+
+  it('should split the secret variables of a folder', () => {
+    // Arrange
+    const object = folder({
+      host: { value: 'example.com' },
+      token: { value: 'secret', secret: true },
+    });
+
+    // Act
+    const secrets = extractSecrets(object);
+
+    // Assert
+    expect(secrets).toEqual({ variables: { token: { value: 'secret', secret: true } } });
+    expect(object.variables).toEqual({ host: { value: 'example.com' } });
+  });
+
+  it('should return no secrets for a folder without secret variables', () => {
+    // Arrange
+    const object = folder({ host: { value: 'example.com' } });
+
+    // Act
+    const secrets = extractSecrets(object);
+
+    // Assert
+    expect(secrets).toEqual({});
+    expect(object.variables).toEqual({ host: { value: 'example.com' } });
   });
 });

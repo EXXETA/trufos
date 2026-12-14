@@ -8,6 +8,7 @@ import {
   OAuth2Method,
 } from 'shim/objects/auth';
 import { FolderInfo } from 'shim/collection-model';
+import type { TrufosRequest } from 'shim/objects/request';
 import { showError } from '@/error/errorHandler';
 import { AuthorizationEditor } from './AuthorizationEditor';
 import { applyAuthorizationChange } from './authorizationChange';
@@ -22,6 +23,7 @@ const { state, form, discoverOAuth2Endpoints } = vi.hoisted(() => ({
       auth: undefined as AuthorizationInformationNoInherit | undefined,
     },
     folders: new Map<string, FolderInfo>(),
+    requests: new Map<string, Pick<TrufosRequest, 'parentId'>>(),
   },
   form: { props: undefined as FormProps | undefined },
 }));
@@ -51,17 +53,33 @@ vi.mock('./ModularForm', () => ({
 
 const BEARER = { type: AuthorizationType.BEARER, token: 't' } as const;
 const INHERIT = { type: AuthorizationType.INHERIT } as const;
+/** A folder directly in the collection. */
+const FOLDER: FolderInfo = {
+  id: 'f2',
+  parentId: 'col',
+  type: 'folder',
+  lastModified: 0,
+  title: 'Folder',
+};
 
 describe('AuthorizationEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.collection.auth = undefined;
-    state.folders = new Map();
+    state.folders = new Map([['f2', FOLDER]]);
+    state.requests = new Map();
   });
 
   it('reports the complete changed authorization', () => {
     const onAuthChange = vi.fn();
-    render(<AuthorizationEditor level="collection" auth={BEARER} onAuthChange={onAuthChange} />);
+    render(
+      <AuthorizationEditor
+        level="collection"
+        ownerId="col"
+        auth={BEARER}
+        onAuthChange={onAuthChange}
+      />
+    );
 
     form.props?.onDataChanged({ token: 'changed' });
 
@@ -74,7 +92,14 @@ describe('AuthorizationEditor', () => {
     vi.mocked(applyAuthorizationChange).mockImplementationOnce(() => {
       throw error;
     });
-    render(<AuthorizationEditor level="collection" auth={BEARER} onAuthChange={onAuthChange} />);
+    render(
+      <AuthorizationEditor
+        level="collection"
+        ownerId="col"
+        auth={BEARER}
+        onAuthChange={onAuthChange}
+      />
+    );
 
     form.props?.onDataChanged({ token: 'changed' });
 
@@ -105,12 +130,19 @@ describe('AuthorizationEditor', () => {
       const onAuthChange = vi.fn();
       discoverOAuth2Endpoints.mockResolvedValue(ENDPOINTS);
       render(
-        <AuthorizationEditor level="collection" auth={AUTH_CODE} onAuthChange={onAuthChange} />
+        <AuthorizationEditor
+          level="collection"
+          ownerId="col"
+          auth={AUTH_CODE}
+          onAuthChange={onAuthChange}
+        />
       );
 
       await clickDiscover();
 
       expect(onAuthChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(ENDPOINTS));
+      // the issuer URL is resolved with the variables of what the authorization belongs to
+      expect(discoverOAuth2Endpoints).toHaveBeenCalledWith('col', expect.any(String));
     });
 
     it('fills in only the token URL for client credentials', async () => {
@@ -119,6 +151,7 @@ describe('AuthorizationEditor', () => {
       render(
         <AuthorizationEditor
           level="collection"
+          ownerId="col"
           auth={CLIENT_CREDENTIALS}
           onAuthChange={onAuthChange}
         />
@@ -137,13 +170,23 @@ describe('AuthorizationEditor', () => {
       const answer = Promise.withResolvers<typeof ENDPOINTS>();
       discoverOAuth2Endpoints.mockReturnValue(answer.promise);
       const { rerender } = render(
-        <AuthorizationEditor level="collection" auth={AUTH_CODE} onAuthChange={onAuthChange} />
+        <AuthorizationEditor
+          level="collection"
+          ownerId="col"
+          auth={AUTH_CODE}
+          onAuthChange={onAuthChange}
+        />
       );
 
       await clickDiscover();
       const edited = AuthorizationInformation.parse({ ...AUTH_CODE, scope: 'edited' });
       rerender(
-        <AuthorizationEditor level="collection" auth={edited} onAuthChange={onAuthChange} />
+        <AuthorizationEditor
+          level="collection"
+          ownerId="col"
+          auth={edited}
+          onAuthChange={onAuthChange}
+        />
       );
       await act(async () => answer.resolve(ENDPOINTS));
 
@@ -162,9 +205,10 @@ describe('AuthorizationEditor', () => {
       title: 'Admin',
       auth: BEARER,
     });
+    state.requests.set('r1', { parentId: 'f1' });
 
     render(
-      <AuthorizationEditor level="request" parentId="f1" auth={INHERIT} onAuthChange={vi.fn()} />
+      <AuthorizationEditor level="request" ownerId="r1" auth={INHERIT} onAuthChange={vi.fn()} />
     );
 
     expect(screen.getByText('Bearer Token is inherited from the folder "Admin".')).toBeTruthy();
@@ -174,7 +218,7 @@ describe('AuthorizationEditor', () => {
     state.collection.auth = BEARER;
 
     render(
-      <AuthorizationEditor level="folder" parentId="col" auth={INHERIT} onAuthChange={vi.fn()} />
+      <AuthorizationEditor level="folder" ownerId="f2" auth={INHERIT} onAuthChange={vi.fn()} />
     );
 
     expect(screen.getByText('Bearer Token is inherited from the collection.')).toBeTruthy();
@@ -182,7 +226,7 @@ describe('AuthorizationEditor', () => {
 
   it('tells when there is nothing to inherit', () => {
     render(
-      <AuthorizationEditor level="folder" parentId="col" auth={INHERIT} onAuthChange={vi.fn()} />
+      <AuthorizationEditor level="folder" ownerId="f2" auth={INHERIT} onAuthChange={vi.fn()} />
     );
 
     expect(screen.getByText(/^Nothing is inherited/)).toBeTruthy();

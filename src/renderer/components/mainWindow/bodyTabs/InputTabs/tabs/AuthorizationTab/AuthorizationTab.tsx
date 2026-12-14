@@ -4,7 +4,6 @@ import { AuthorizationEditor } from '@/components/shared/settings/AuthorizationT
 export const AuthorizationTab = () => {
   const { updateRequest } = useCollectionActions();
   const auth = useCollectionStore((state) => selectRequest(state)!.auth);
-  const parentId = useCollectionStore((state) => selectRequest(state)!.parentId);
   const requestId = useCollectionStore((state) => selectRequest(state)!.id);
 
   return (
@@ -14,7 +13,7 @@ export const AuthorizationTab = () => {
           // a discovery that is still running must not fill in the next request
           key={requestId}
           level="request"
-          parentId={parentId}
+          ownerId={requestId}
           auth={auth}
           onAuthChange={(changed) => updateRequest({ auth: changed })}
         />

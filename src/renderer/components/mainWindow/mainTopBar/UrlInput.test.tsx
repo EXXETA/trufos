@@ -32,7 +32,11 @@ vi.mock('@/lib/monaco/SingleLineEditor', () => ({
 let resolve: (string: string) => string | null | undefined;
 
 vi.mock('@/hooks/useResolvedString', () => ({
-  useResolvedString: (string: string) => resolve(string),
+  useResolvedString: (_requestId: string, string: string) => resolve(string),
+}));
+
+vi.mock('@/lib/monaco/models', () => ({
+  urlUri: (requestId: string) => `trufos:/requests/${requestId}/url`,
 }));
 
 import { UrlInput } from './UrlInput';
@@ -46,7 +50,9 @@ describe('UrlInput', () => {
     // Arrange
     const url = parseUrl('https://example.com');
     const onChangeMock = vi.fn();
-    const { getByDisplayValue } = render(<UrlInput url={url} onChange={onChangeMock} />);
+    const { getByDisplayValue } = render(
+      <UrlInput requestId="r1" url={url} onChange={onChangeMock} />
+    );
 
     // Assert
     expect(getByDisplayValue('https://example.com')).toBeDefined();
@@ -57,7 +63,7 @@ describe('UrlInput', () => {
     const user = userEvent.setup();
     const url = parseUrl('https://example.com');
     const onChangeMock = vi.fn();
-    const { getByRole } = render(<UrlInput url={url} onChange={onChangeMock} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={url} onChange={onChangeMock} />);
 
     // Act
     const input = getByRole('textbox');
@@ -73,7 +79,7 @@ describe('UrlInput', () => {
     // Arrange
     const user = userEvent.setup();
     const url = parseUrl('https://example.com');
-    const { getByRole } = render(<UrlInput url={url} onChange={vi.fn()} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={url} onChange={vi.fn()} />);
 
     // Act
     const input = getByRole('textbox') as HTMLInputElement;
@@ -88,7 +94,7 @@ describe('UrlInput', () => {
     // Arrange
     const user = userEvent.setup();
     resolve = () => 'https://api.example.com/users';
-    const { getByRole } = render(<UrlInput url={parseUrl('')} onChange={vi.fn()} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={parseUrl('')} onChange={vi.fn()} />);
 
     // Act
     const input = getByRole('textbox') as HTMLInputElement;
@@ -103,7 +109,7 @@ describe('UrlInput', () => {
     // Arrange
     const user = userEvent.setup();
     resolve = () => '/users';
-    const { getByRole } = render(<UrlInput url={parseUrl('')} onChange={vi.fn()} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={parseUrl('')} onChange={vi.fn()} />);
 
     // Act
     const input = getByRole('textbox') as HTMLInputElement;
@@ -117,7 +123,7 @@ describe('UrlInput', () => {
     // Arrange
     const user = userEvent.setup();
     resolve = () => null;
-    const { getByRole } = render(<UrlInput url={parseUrl('')} onChange={vi.fn()} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={parseUrl('')} onChange={vi.fn()} />);
 
     // Act
     const input = getByRole('textbox') as HTMLInputElement;
@@ -133,7 +139,7 @@ describe('UrlInput', () => {
 
     // Act
     const { getByRole } = render(
-      <UrlInput url={parseUrl('{{ baseUrl }}/users')} onChange={vi.fn()} />
+      <UrlInput requestId="r1" url={parseUrl('{{ baseUrl }}/users')} onChange={vi.fn()} />
     );
 
     // Assert
@@ -145,7 +151,7 @@ describe('UrlInput', () => {
     const user = userEvent.setup();
     const url = parseUrl('https://api.example.com/users');
     const onChangeMock = vi.fn();
-    const { getByRole } = render(<UrlInput url={url} onChange={onChangeMock} />);
+    const { getByRole } = render(<UrlInput requestId="r1" url={url} onChange={onChangeMock} />);
 
     // Act
     const input = getByRole('textbox');
@@ -169,6 +175,7 @@ describe('UrlInput', () => {
     const onPasteCurlCommand = vi.fn();
     const { getByRole } = render(
       <UrlInput
+        requestId="r1"
         url={parseUrl('https://example.com')}
         onChange={onChangeMock}
         onPasteCurlCommand={onPasteCurlCommand}
@@ -193,6 +200,7 @@ describe('UrlInput', () => {
     const onPasteCurlCommand = vi.fn();
     const { getByRole } = render(
       <UrlInput
+        requestId="r1"
         url={parseUrl('')}
         onChange={onChangeMock}
         onPasteCurlCommand={onPasteCurlCommand}

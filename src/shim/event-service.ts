@@ -197,10 +197,12 @@ export interface IEventService {
   /**
    * Fetches the endpoints an authorization server publishes through OpenID Connect discovery. The
    * request uses the TLS setting and the client certificate of the open collection.
+   * @param ownerId The request, folder or collection the authorization belongs to, see
+   * {@link getVariables}.
    * @param issuerUrl The issuer URL. It may contain variables.
    * @throws if the endpoints cannot be discovered
    */
-  discoverOAuth2Endpoints(issuerUrl: string): Promise<OAuth2Endpoints>;
+  discoverOAuth2Endpoints(ownerId: string, issuerUrl: string): Promise<OAuth2Endpoints>;
 
   /**
    * @returns The version of the app as shown to the user, including the commit of a development build
@@ -208,22 +210,29 @@ export interface IEventService {
   getAppVersion(): Promise<string>;
 
   /**
-   * @returns all active environment variables. This includes system variables and collection variables.
+   * @param ownerId The request, folder or collection that uses the variables. A request uses those
+   * of its folders, a folder its own and those of its parents.
+   * @returns all variables the owner uses: those of the folders, of the selected environment, of
+   * the collection and the system variables, each key once with the variable it resolves to.
    */
-  getActiveEnvironmentVariables(): Promise<[string, VariableObject][]>;
+  getVariables(ownerId: string): Promise<[string, VariableObject][]>;
 
   /**
    * Get a variable by its key.
+   * @param ownerId The request, folder or collection that uses the variable, see
+   * {@link getVariables}.
    * @param key The key of the variable.
    */
-  getVariable(key: string): Promise<VariableObject | undefined>;
+  getVariable(ownerId: string, key: string): Promise<VariableObject | undefined>;
 
   /**
    * Replaces all `{{ someVariable }}` templates in the given string with their current values.
+   * @param ownerId The request, folder or collection that uses the variables, see
+   * {@link getVariables}.
    * @param string The string to resolve the variables in.
    * @returns The resolved string, or null if it references a variable that is not defined.
    */
-  resolveVariablesInString(string: string): Promise<string | null>;
+  resolveVariablesInString(ownerId: string, string: string): Promise<string | null>;
 
   /**
    * Open an existing collection at the given directory path.

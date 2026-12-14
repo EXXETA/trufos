@@ -6,7 +6,11 @@ import { CollectionStateService } from 'main/collection-state/collection-state-s
 import { getSystemVariables } from 'main/environment/service/system-variable';
 import { HistoryService } from 'main/history/history-service';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
-import { getExistingRequest } from 'shim/collection-model';
+import {
+  getExistingRequest,
+  getInheritanceChain,
+  isFolderWithVariables,
+} from 'shim/collection-model';
 import { MAX_HISTORY_ENTRIES } from 'shim/history';
 import { RequestBodyType } from 'shim/objects/request';
 import { ScriptType } from 'shim/scripting';
@@ -163,27 +167,43 @@ export function registerReadTools(server: McpServer, notifier: McpUiNotifier): v
     'get_variables',
     {
       description:
-        'Returns the variables requests can use as `{{key}}`: those of an environment, of the ' +
-        'collection and the system variables. An environment variable overrides a collection ' +
-        'variable with the same key. Values of secret variables are masked.',
+        'Returns the variables requests can use as `{{key}}`: those of the folders of a request, ' +
+        'of an environment, of the collection and the system variables. A folder variable ' +
+        'overrides one of an outer folder, an environment or the collection with the same key, an ' +
+        'environment variable overrides a collection variable. Values of secret variables are ' +
+        'masked.',
       inputSchema: z.object({
         environment: z
           .string()
           .optional()
           .describe('The key of an environment. Defaults to the selected environment.'),
+        requestId: RequestIdInput.optional().describe(
+          'A request of the open collection, to include the variables of the folders it is in.'
+        ),
       }),
       annotations: READ_ONLY,
     },
-    async ({ environment }) =>
+    async ({ environment, requestId }) =>
       jsonResult(
-        await collectionState.read(({ collection, selectedEnvironmentKey }) => {
+        await collectionState.read((model) => {
+          const { collection, selectedEnvironmentKey } = model;
           const key = environment ?? selectedEnvironmentKey;
           const selected = key != null ? collection.environments[key] : undefined;
           if (environment != null && selected == null) {
             throw new Error(`The open collection has no environment ${environment}.`);
           }
+          const parentId =
+            requestId == null ? collection.id : getExistingRequest(model, requestId).parentId;
           return {
             environment: selected != null ? key : null,
+            // the innermost folder first
+            folderVariables: getInheritanceChain(model, parentId)
+              .filter(isFolderWithVariables)
+              .map(({ id, title, variables }) => ({
+                folderId: id,
+                title,
+                variables: maskVariables(Object.entries(variables)),
+              })),
             environmentVariables: maskVariables(Object.entries(selected?.variables ?? {})),
             collectionVariables: maskVariables(Object.entries(collection.variables)),
             systemVariables: maskVariables(getSystemVariables()),

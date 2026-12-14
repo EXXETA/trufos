@@ -3,6 +3,7 @@ import { AuthorizationInformation, AuthorizationInformationNoInherit } from '../
 import { ClientCertificate, Collection } from '../objects/collection';
 import { TrufosRequest } from '../objects/request';
 import { TrufosHeader } from '../objects/headers';
+import { VariableMap } from '../objects/variables';
 import { ScriptType } from '../scripting';
 import { TrufosId } from '../objects/id';
 import { FolderInfo } from './model';
@@ -43,13 +44,14 @@ export const CollectionChanges = z
 export type CollectionChanges = z.infer<typeof CollectionChanges>;
 
 /**
- * The settings of a folder that can be changed. `auth: null` makes the folder inherit it and
- * `headers: null` removes its headers.
+ * The settings of a folder that can be changed. `auth: null` makes the folder inherit it, and
+ * `headers: null` and `variables: null` remove its headers and variables.
  */
 export const FolderChanges = z
   .object({
     auth: AuthorizationInformationNoInherit.nullable(),
     headers: TrufosHeader.array().nullable(),
+    variables: VariableMap.nullable(),
   })
   .partial();
 export type FolderChanges = z.infer<typeof FolderChanges>;

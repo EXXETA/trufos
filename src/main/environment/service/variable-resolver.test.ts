@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { freeze } from 'immer';
 import {
   getAuthorizationHeader,
-  getVariable,
-  getVariables,
+  getVariableScope,
   resolveVariablesInString,
 } from './variable-resolver';
 import { UnmatchedVariableError } from 'template-replace-stream';
 import { Collection } from 'shim/objects/collection';
+import { Folder } from 'shim/objects/folder';
+import { makeRequest } from 'shim/__mocks__/collection-fixtures';
 import { VariableObject } from 'shim/objects/variables';
 import { randomUUID } from 'node:crypto';
 import { getSystemVariables } from './system-variable';
@@ -51,12 +52,12 @@ describe('variable-resolver', () => {
 
   const environment = () => model.collection.environments[environmentKey];
 
-  it('getVariables() should return all currently available variables', () => {
+  it('entries() should return all currently available variables', () => {
     // Arrange
     const systemVariables = getSystemVariables();
 
     // Act
-    const variables = getVariables(model);
+    const variables = getVariableScope(model, model.collection.id).entries();
 
     // Assert
     expect(variables).toEqual([
@@ -66,15 +67,15 @@ describe('variable-resolver', () => {
     ]);
   });
 
-  it('getVariable() should skip the environments if none is selected', () => {
+  it('get() should skip the environments if none is selected', () => {
     // Arrange
     model.selectedEnvironmentKey = undefined;
 
     // Act & Assert
-    expect(getVariable(model, variableKey)).toBeUndefined();
+    expect(getVariableScope(model, model.collection.id).get(variableKey)).toBeUndefined();
   });
 
-  it('getVariable() should return the first matching variable by the given key', () => {
+  it('get() should return the first matching variable by the given key', () => {
     // Arrange
     const [key, systemVariable] = getSystemVariables()[0];
     const collectionVariable: VariableObject = { value: randomUUID() };
@@ -83,7 +84,7 @@ describe('variable-resolver', () => {
     environment().variables[key] = environmentVariable;
 
     // Act
-    let result = getVariable(model, key);
+    let result = getVariableScope(model, model.collection.id).get(key);
 
     // Assert
     expect(result).toEqual(environmentVariable);
@@ -92,7 +93,7 @@ describe('variable-resolver', () => {
     delete environment().variables[key];
 
     // Act
-    result = getVariable(model, key);
+    result = getVariableScope(model, model.collection.id).get(key);
 
     // Assert
     expect(result).toEqual(collectionVariable);
@@ -101,7 +102,7 @@ describe('variable-resolver', () => {
     delete model.collection.variables[key];
 
     // Act
-    result = getVariable(model, key);
+    result = getVariableScope(model, model.collection.id).get(key);
 
     // Assert
     expect(result).toEqual(systemVariable);
@@ -112,7 +113,10 @@ describe('variable-resolver', () => {
     const template = `Replacing {{ ${variableKey} }}`;
 
     // Act
-    const result = await resolveVariablesInString(model, template);
+    const result = await resolveVariablesInString(
+      getVariableScope(model, model.collection.id),
+      template
+    );
 
     // Assert
     expect(result).toBe(`Replacing ${variableValue}`);
@@ -120,7 +124,11 @@ describe('variable-resolver', () => {
 
   it('getAuthorizationHeader() should return undefined when auth is undefined', async () => {
     // Act
-    const result = await getAuthorizationHeader(model, undefined, makeAuthRequestContext());
+    const result = await getAuthorizationHeader(
+      getVariableScope(model, model.collection.id),
+      undefined,
+      makeAuthRequestContext()
+    );
 
     // Assert
     expect(result).toBeUndefined();
@@ -138,7 +146,11 @@ describe('variable-resolver', () => {
     const expected = `Basic ${Buffer.from('user1:pass1').toString('base64')}`;
 
     // Act
-    const result = await getAuthorizationHeader(model, auth, makeAuthRequestContext());
+    const result = await getAuthorizationHeader(
+      getVariableScope(model, model.collection.id),
+      auth,
+      makeAuthRequestContext()
+    );
 
     // Assert
     expect(result).toBe(expected);
@@ -151,7 +163,7 @@ describe('variable-resolver', () => {
 
     // Act
     const result = await getAuthorizationHeader(
-      model,
+      getVariableScope(model, model.collection.id),
       model.collection.auth,
       makeAuthRequestContext()
     );
@@ -171,31 +183,124 @@ describe('variable-resolver', () => {
     const expected = 'Bearer prefix-abc123-suffix';
 
     // Act
-    const result = await getAuthorizationHeader(model, auth, makeAuthRequestContext());
+    const result = await getAuthorizationHeader(
+      getVariableScope(model, model.collection.id),
+      auth,
+      makeAuthRequestContext()
+    );
 
     // Assert
     expect(result).toBe(expected);
   });
 
+  describe('folder variables', () => {
+    const outerId = randomUUID();
+    const innerId = randomUUID();
+
+    beforeEach(() => {
+      const inner: Folder = {
+        id: innerId,
+        parentId: outerId,
+        type: 'folder',
+        lastModified: 0,
+        title: 'Inner',
+        variables: { shared: { value: 'inner' } },
+        children: [],
+      };
+      const outer: Folder = {
+        id: outerId,
+        parentId: collection.id,
+        type: 'folder',
+        lastModified: 0,
+        title: 'Outer',
+        variables: { shared: { value: 'outer' }, [variableKey]: { value: 'outer' } },
+        children: [inner],
+      };
+      const nested = structuredClone(collection);
+      nested.variables = { shared: { value: 'collection' }, onlyCollection: { value: 'c' } };
+      nested.children = [outer];
+      model = normalizeCollection(nested, [], environmentKey);
+    });
+
+    it('override the environment and the collection, inner folders override outer ones', () => {
+      expect(getVariableScope(model, innerId).get('shared')).toEqual({ value: 'inner' });
+      expect(getVariableScope(model, outerId).get('shared')).toEqual({ value: 'outer' });
+      expect(getVariableScope(model, model.collection.id).get('shared')).toEqual({
+        value: 'collection',
+      });
+      expect(getVariableScope(model, innerId).get(variableKey)).toEqual({ value: 'outer' });
+      expect(getVariableScope(model, model.collection.id).get(variableKey)).toEqual({
+        value: variableValue,
+      });
+      expect(getVariableScope(model, innerId).get('onlyCollection')).toEqual({ value: 'c' });
+    });
+
+    it('are resolved in strings for the given folder', async () => {
+      await expect(
+        resolveVariablesInString(getVariableScope(model, innerId), `{{shared}}-{{${variableKey}}}`)
+      ).resolves.toBe('inner-outer');
+    });
+
+    it('apply to the requests inside the folder and to the folder itself, by their IDs', () => {
+      model.requests.set('request', makeRequest('request', innerId));
+
+      expect(getVariableScope(model, 'request').get('shared')).toEqual({ value: 'inner' });
+      expect(getVariableScope(model, outerId).get('shared')).toEqual({ value: 'outer' });
+      expect(getVariableScope(model, model.collection.id).get('shared')).toEqual({
+        value: 'collection',
+      });
+    });
+
+    it('are listed once per key with the variable that applies', () => {
+      const variables = new Map(getVariableScope(model, innerId).entries());
+
+      expect(variables.get('shared')).toEqual({ value: 'inner' });
+      expect(variables.get(variableKey)).toEqual({ value: 'outer' });
+      expect(variables.get('onlyCollection')).toEqual({ value: 'c' });
+      const keys = getVariableScope(model, innerId)
+        .entries()
+        .map(([key]) => key);
+      expect(keys).toEqual([...new Set(keys)]);
+    });
+  });
+
   describe('resolveVariablesInString() undefined variable handling', () => {
     it('should not throw for undefined variables by default', async () => {
-      await expect(resolveVariablesInString(model, 'a/{{ missing }}/b')).resolves.toContain(
-        'missing'
-      );
+      await expect(
+        resolveVariablesInString(getVariableScope(model, model.collection.id), 'a/{{ missing }}/b')
+      ).resolves.toContain('missing');
     });
 
     it('should throw an UnmatchedVariableError naming the variable when enabled', async () => {
       await expect(
-        resolveVariablesInString(model, 'a/{{ missing }}/b', { throwOnUndefinedVariable: true })
+        resolveVariablesInString(
+          getVariableScope(model, model.collection.id),
+          'a/{{ missing }}/b',
+          {
+            throwOnUndefinedVariable: true,
+          }
+        )
       ).rejects.toBeInstanceOf(UnmatchedVariableError);
       await expect(
-        resolveVariablesInString(model, 'a/{{ missing }}/b', { throwOnUndefinedVariable: true })
+        resolveVariablesInString(
+          getVariableScope(model, model.collection.id),
+          'a/{{ missing }}/b',
+          {
+            throwOnUndefinedVariable: true,
+          }
+        )
       ).rejects.toHaveProperty('variableName', 'missing');
     });
 
     it('should not throw when enabled and all variables are defined', async () => {
       await expect(
-        resolveVariablesInString(model, `{{ ${variableKey} }}`, { throwOnUndefinedVariable: true })
+        resolveVariablesInString(
+          getVariableScope(model, model.collection.id),
+          `{{ ${variableKey} }}`,
+          {
+            throwOnUndefinedVariable: true,
+          }
+        )
       ).resolves.toBe(variableValue);
     });
   });
@@ -206,7 +311,7 @@ describe('variable-resolver', () => {
 
       await expect(
         resolveVariablesInString(
-          model,
+          getVariableScope(model, model.collection.id),
           `{{ ${variableKey} }}/{{ token }}/{{missing}}/{{ $timestampUnix }}`,
           { keepSecrets: true }
         )
@@ -219,7 +324,7 @@ describe('variable-resolver', () => {
       environment().variables.token = { value: 'hidden', secret: true };
 
       await expect(
-        resolveVariablesInString(model, '{{ token }}', {
+        resolveVariablesInString(getVariableScope(model, model.collection.id), '{{ token }}', {
           keepSecrets: true,
           throwOnUndefinedVariable: true,
         })

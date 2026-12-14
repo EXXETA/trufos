@@ -61,21 +61,33 @@ async function toExportedNode(
  * inherited authorization is kept, because it only refers to the one of the parent.
  */
 function removeSecrets(node: CollectionSnapshot | SnapshotChild): void {
-  if (node.type !== 'collection') {
-    const { auth } = extractSecrets(node);
-    if (auth?.type === AuthorizationType.INHERIT) node.auth = auth;
-    return;
-  }
-  const secrets = extractSecrets(node);
-  keepNames(node.variables, secrets.variables);
-  for (const [key, environment] of Object.entries(secrets.environments)) {
-    keepNames(node.environments[key].variables, environment.variables);
+  switch (node.type) {
+    case 'collection': {
+      const secrets = extractSecrets(node);
+      Object.assign(node.variables, withoutValues(secrets.variables));
+      for (const [key, environment] of Object.entries(secrets.environments)) {
+        Object.assign(node.environments[key].variables, withoutValues(environment.variables));
+      }
+      return;
+    }
+    case 'folder': {
+      const { variables } = extractSecrets(node);
+      if (variables != null) node.variables = { ...node.variables, ...withoutValues(variables) };
+      return;
+    }
+    case 'request': {
+      const { auth } = extractSecrets(node);
+      if (auth?.type === AuthorizationType.INHERIT) node.auth = auth;
+      return;
+    }
   }
 }
 
-/** Puts the removed secret variables back into the map, with an empty value. */
-function keepNames(variables: VariableMap, secrets: VariableMap): void {
-  for (const [key, secret] of Object.entries(secrets)) variables[key] = { ...secret, value: '' };
+/** Returns the removed secret variables with an empty value, to put them back by their names. */
+function withoutValues(secrets: VariableMap): VariableMap {
+  return Object.fromEntries(
+    Object.entries(secrets).map(([key, secret]) => [key, { ...secret, value: '' }])
+  );
 }
 
 async function readScripts(request: RequestSnapshot): Promise<ExportedRequest['scripts']> {

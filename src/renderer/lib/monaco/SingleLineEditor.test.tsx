@@ -88,6 +88,16 @@ describe('SingleLineEditor', () => {
     expect(editorProps.language).toBe('plaintext');
   });
 
+  it('should own the model it creates for its path', () => {
+    // Arrange
+    render(<SingleLineEditor value="" path="trufos:/requests/r1/url" onChange={vi.fn()} />);
+
+    // Assert
+    expect(editorProps.path).toBe('trufos:/requests/r1/url');
+    // the editor disposes its model on unmount
+    expect(editorProps.keepCurrentModel).toBe(false);
+  });
+
   it('should report changes made by the user', () => {
     // Arrange
     const onChange = vi.fn();

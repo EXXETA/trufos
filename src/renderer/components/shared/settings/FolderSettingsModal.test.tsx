@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthorizationInformation, AuthorizationType } from 'shim/objects/auth';
@@ -71,7 +71,7 @@ describe('FolderSettingsModal', () => {
 
     expect(editor.props).toMatchObject({
       level: 'folder',
-      parentId: 'col',
+      ownerId: 'f1',
       auth: { type: AuthorizationType.INHERIT },
     });
   });
@@ -151,5 +151,49 @@ describe('FolderSettingsModal', () => {
     await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     expect(actions.updateFolder).toHaveBeenCalledExactlyOnceWith('f1', { headers: null });
+  });
+
+  it('saves the variables of a folder', async () => {
+    const user = userEvent.setup();
+    render(<FolderSettingsModal folderId="f1" onClose={onClose} />);
+
+    await user.click(screen.getByRole('tab', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: /add variable/i }));
+    await user.type(screen.getByPlaceholderText('Enter variable key'), 'baseUrl');
+    await user.type(screen.getByPlaceholderText('Enter variable value'), 'https://example.com');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(actions.updateFolder).toHaveBeenCalledExactlyOnceWith('f1', {
+      variables: {
+        baseUrl: { value: 'https://example.com', description: '', secret: false },
+      },
+    });
+  });
+
+  it('disables Save while a variable key is invalid', async () => {
+    const user = userEvent.setup();
+    render(<FolderSettingsModal folderId="f1" onClose={onClose} />);
+
+    await user.click(screen.getByRole('tab', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: /add variable/i }));
+
+    const save = screen.getByRole('button', { name: /^save$/i });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('removes the variables of a folder when all are deleted', async () => {
+    const user = userEvent.setup();
+    state.folders.set('f1', {
+      ...state.folders.get('f1')!,
+      variables: { baseUrl: { value: 'https://example.com' } },
+    });
+    render(<FolderSettingsModal folderId="f1" onClose={onClose} />);
+
+    await user.click(screen.getByRole('tab', { name: 'Variables' }));
+    const row = screen.getByDisplayValue('baseUrl').closest('tr')!;
+    await user.click(within(row).getByRole('button'));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(actions.updateFolder).toHaveBeenCalledExactlyOnceWith('f1', { variables: null });
   });
 });

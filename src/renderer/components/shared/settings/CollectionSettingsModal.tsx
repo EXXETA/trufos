@@ -47,6 +47,7 @@ export const CollectionSettingsModal = ({ isOpen, onClose }: CollectionSettingsM
   const environments = useCollectionStore((s) => s.collection.environments);
   const selectedEnvironment = useCollectionStore((s) => s.selectedEnvironmentKey);
   const storedCertificate = useCollectionStore((s) => s.collection.clientCertificate ?? null);
+  const collectionId = useCollectionStore((s) => s.collection.id);
   const collectionTitle = useCollectionStore((s) => s.collection.title);
   const storedAuth = useCollectionStore((s) => s.collection.auth ?? null);
   const storedHeaders = useCollectionStore((s) => s.collection.headers);
@@ -159,6 +160,7 @@ export const CollectionSettingsModal = ({ isOpen, onClose }: CollectionSettingsM
             <div className="h-full overflow-y-auto p-4">
               <AuthorizationEditor
                 level="collection"
+                ownerId={collectionId}
                 auth={draft.auth ?? undefined}
                 onAuthChange={(auth) => update({ auth: withoutInherit(auth) })}
               />

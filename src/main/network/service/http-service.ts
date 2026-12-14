@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import { Readable } from 'stream';
 import {
   getAuthorizationHeader,
+  getVariableScope,
   resolveVariablesInHeaders,
   resolveVariablesInStream,
   resolveVariablesInString,
+  type VariableScope,
 } from 'main/environment/service/variable-resolver';
 import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { buildUrl } from 'shim/objects/url';
@@ -136,12 +138,17 @@ export class HttpService {
   /**
    * Fetches the endpoints an authorization server publishes, with the TLS setting and the client
    * certificate of the open collection.
+   * @param ownerId the request, folder or collection the authorization belongs to, whose variables
+   * are used
    * @param issuerUrl the issuer URL. It may contain variables.
    * @throws DisplayableError if the endpoints cannot be discovered
    */
-  public async discoverOAuth2Endpoints(issuerUrl: string): Promise<OAuth2Endpoints> {
+  public async discoverOAuth2Endpoints(
+    ownerId: string,
+    issuerUrl: string
+  ): Promise<OAuth2Endpoints> {
     const model = await collectionState.read((model) => model);
-    const url = await this.resolveVariablesInUrl(model, issuerUrl);
+    const url = await this.resolveVariablesInUrl(getVariableScope(model, ownerId), issuerUrl);
     logger.info('Discovering the OAuth2 endpoints of', url);
     return await discoverOAuth2Endpoints(
       url,
@@ -189,7 +196,8 @@ export class HttpService {
     });
 
     // resolve variables (except in body, which is resolved stream-based during send)
-    const url = await this.resolveVariablesInUrl(model, buildUrl(request.url));
+    const scope = getVariableScope(model, request.parentId);
+    const url = await this.resolveVariablesInUrl(scope, buildUrl(request.url));
 
     // set authorization header if an authorization applies to the request
     let authorization: string | undefined;
@@ -197,10 +205,10 @@ export class HttpService {
     if (auth != null) {
       try {
         logger.debug('Generating authentication header');
-        authorization = await getAuthorizationHeader(model, auth, {
+        authorization = await getAuthorizationHeader(scope, auth, {
           method: request.method,
           url,
-          getChallenges: () => this.fetchChallenges(model, request, url, signal),
+          getChallenges: () => this.fetchChallenges(model, scope, request, url, signal),
           getDispatcher: (requestUrl) => this.getDispatcher(model, requestUrl),
         });
       } catch (e) {
@@ -214,10 +222,10 @@ export class HttpService {
       }
     }
 
-    const { body, size } = await this.readBody(model, request, bodyFile);
+    const { body, size } = await this.readBody(scope, request, bodyFile);
     let sentHeaders: GroupedHeaders;
     try {
-      sentHeaders = await this.buildSentHeaders(model, request, {
+      sentHeaders = await this.buildSentHeaders(model, scope, request, {
         authorization,
         contentLength: size?.toString(),
         hasBody: body != null,
@@ -292,18 +300,20 @@ export class HttpService {
    * Sends a request without its body, the same way `curl --digest` does, and returns the
    * challenges of the server if it asks for authentication. The request is not recorded.
    * @param model the model to resolve the headers with
+   * @param scope the variables to resolve in the headers
    * @param request the request to send
    * @param url the resolved URL
    * @returns the values of the `WWW-Authenticate` headers of a 401 response, or an empty array
    */
   private async fetchChallenges(
     model: CollectionModel,
+    scope: VariableScope,
     request: TrufosRequest,
     url: string,
     signal?: AbortSignal
   ): Promise<string[]> {
     logger.debug('Sending the request without its body to fetch the authentication challenge');
-    const headers = await this.buildSentHeaders(model, request, { hasBody: false });
+    const headers = await this.buildSentHeaders(model, scope, request, { hasBody: false });
     // a Content-Length the user set themselves would not match the empty body
     delete headers['content-length'];
     let response: Dispatcher.ResponseData;
@@ -331,17 +341,18 @@ export class HttpService {
    */
   private async buildSentHeaders(
     model: CollectionModel,
+    scope: VariableScope,
     request: TrufosRequest,
     values: Omit<AutomaticHeaderValues, 'userAgent'>
   ): Promise<GroupedHeaders> {
     const headers = resolveHeaders(model, request, { ...values, userAgent: this.getUserAgent() });
-    return groupHeaders(await resolveVariablesInHeaders(model, headers));
+    return groupHeaders(await resolveVariablesInHeaders(scope, headers));
   }
 
   /** @throws DisplayableError if the URL references a variable that is not defined */
-  private async resolveVariablesInUrl(model: CollectionModel, url: string): Promise<string> {
+  private async resolveVariablesInUrl(scope: VariableScope, url: string): Promise<string> {
     try {
-      return await resolveVariablesInString(model, url, { throwOnUndefinedVariable: true });
+      return await resolveVariablesInString(scope, url, { throwOnUndefinedVariable: true });
     } catch (error) {
       if (error instanceof UnmatchedVariableError) {
         throw new DisplayableError(
@@ -374,7 +385,7 @@ export class HttpService {
    * @returns the body and its size, each undefined if the request has none
    */
   private async readBody(
-    model: CollectionModel,
+    scope: VariableScope,
     request: TrufosRequest,
     bodyFile?: FileSnapshot
   ): Promise<OutgoingBody> {
@@ -384,7 +395,7 @@ export class HttpService {
         return {};
       case RequestBodyType.TEXT:
         if (bodyFile == null) return {};
-        return { body: resolveVariablesInStream(model, bodyFile.stream()) };
+        return { body: resolveVariablesInStream(scope, bodyFile.stream()) };
       case RequestBodyType.FILE: {
         const file = bodyFileOf(request, bodyFile);
         return file == null ? {} : { body: file.stream(), size: file.size };
@@ -397,7 +408,7 @@ export class HttpService {
           if (!field.isActive) continue;
           switch (field.value.type) {
             case RequestBodyType.TEXT: {
-              form.append(field.key, await resolveVariablesInString(model, field.value.text ?? ''));
+              form.append(field.key, await resolveVariablesInString(scope, field.value.text ?? ''));
               break;
             }
             case RequestBodyType.FILE: {

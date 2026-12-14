@@ -93,6 +93,8 @@ declare module '@usebruno/lang' {
 
   export interface BrunoCollectionFile {
     meta: BrunoCollectionMeta;
+    /** The variables of a `folder.bru` or `collection.bru` file, before the request is sent. */
+    vars?: { req?: BrunoVariableJson[] };
   }
 
   // The input of the serializers. Only what the exporter writes is declared.

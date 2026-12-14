@@ -35,6 +35,7 @@ const collectionState = CollectionStateService.instance;
 
 interface VariablesResult {
   environment: string | null;
+  folderVariables: { folderId: string; title: string; variables: MaskedVariable[] }[];
   environmentVariables: MaskedVariable[];
   collectionVariables: MaskedVariable[];
 }
@@ -282,6 +283,25 @@ describe('createTrufosMcpHandler', () => {
       expect(variables.environmentVariables).toEqual([
         { key: 'baseUrl', value: 'http://localhost:8080' },
       ]);
+    });
+
+    it('should return the folder variables of a request, the innermost folder first', async () => {
+      model.folders.get('users')!.variables = { path: { value: '/users' } };
+      model.folders.get('admin')!.variables = { token: { value: 'admin-token', secret: true } };
+
+      const variables = await callTool<VariablesResult>('get_variables', { requestId: 'delete' });
+
+      expect(variables.folderVariables).toEqual([
+        {
+          folderId: 'admin',
+          title: 'Admin',
+          variables: [{ key: 'token', value: MASK, secret: true }],
+        },
+        { folderId: 'users', title: 'users', variables: [{ key: 'path', value: '/users' }] },
+      ]);
+      expect(await callTool<VariablesResult>('get_variables')).toMatchObject({
+        folderVariables: [],
+      });
     });
 
     it('should show a request in the app', async () => {

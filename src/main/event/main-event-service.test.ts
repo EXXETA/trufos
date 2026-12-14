@@ -288,27 +288,28 @@ describe('MainEventService', () => {
   });
 
   describe('resolveVariablesInString', () => {
+    /** @returns the ID of the collection, which uses its own variables */
     const mockCollectionVariables = async (variables: Collection['variables']) => {
-      vi.spyOn(CollectionStateService.instance, 'model', 'get').mockReturnValue(
-        makeModel(variables)
-      );
+      const model = makeModel(variables);
+      vi.spyOn(CollectionStateService.instance, 'model', 'get').mockReturnValue(model);
+      return model.collection.id;
     };
 
     it('should return the string with all variables replaced', async () => {
-      await mockCollectionVariables({ baseUrl: { value: 'https://example.com' } });
-      const eventService = new MainEventService();
-
-      await expect(eventService.resolveVariablesInString('{{ baseUrl }}/users')).resolves.toBe(
-        'https://example.com/users'
-      );
-    });
-
-    it('should return null when a variable is not defined', async () => {
-      await mockCollectionVariables({});
+      const ownerId = await mockCollectionVariables({ baseUrl: { value: 'https://example.com' } });
       const eventService = new MainEventService();
 
       await expect(
-        eventService.resolveVariablesInString('{{ missing }}/users')
+        eventService.resolveVariablesInString(ownerId, '{{ baseUrl }}/users')
+      ).resolves.toBe('https://example.com/users');
+    });
+
+    it('should return null when a variable is not defined', async () => {
+      const ownerId = await mockCollectionVariables({});
+      const eventService = new MainEventService();
+
+      await expect(
+        eventService.resolveVariablesInString(ownerId, '{{ missing }}/users')
       ).resolves.toBeNull();
     });
   });

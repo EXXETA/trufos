@@ -339,6 +339,50 @@ describe('HttpService', () => {
     expect(lastCall.origin + lastCall.path).toEqual(expectedFinalUrl);
   });
 
+  it('fetchAsync() should resolve the variables of the folders of the request first', async () => {
+    // Arrange
+    const folderId = randomUUID();
+    const folderModel = withVariables(
+      new Map([
+        ['host', 'collection.example.com'],
+        ['token', 'collection-token'],
+      ])
+    );
+    folderModel.folders = new Map([
+      [
+        folderId,
+        {
+          id: folderId,
+          parentId: folderModel.collection.id,
+          type: 'folder',
+          lastModified: 0,
+          title: 'Folder',
+          variables: { host: { value: 'folder.example.com' } },
+        },
+      ],
+    ]);
+    const httpService = setupMockHttpService(new URL('https://folder.example.com/api'), 'OK');
+    const request: TrufosRequest = {
+      id: randomUUID(),
+      parentId: folderId,
+      type: 'request',
+      lastModified: 0,
+      title: 'Folder Request',
+      url: parseUrl('https://{{host}}/api'),
+      method: RequestMethod.GET,
+      headers: [{ key: 'X-Host', value: '{{host}} {{token}}', isActive: true }],
+      body: { type: RequestBodyType.NONE },
+    };
+
+    // Act
+    await httpService.fetchAsync(await prepare(request, folderModel), recorder);
+
+    // Assert
+    const lastCall = mockAgent.getCallHistory()?.lastCall();
+    expect(lastCall?.origin).toBe('https://folder.example.com');
+    expect(lastCall?.headers).toMatchObject({ 'x-host': ['folder.example.com collection-token'] });
+  });
+
   it('fetchAsync() should convert an undefined URL variable into a DisplayableError', async () => {
     // Arrange
     const httpService = new HttpService({ get: async () => mockAgent });
@@ -1340,6 +1384,7 @@ describe('HttpService.discoverOAuth2Endpoints()', () => {
     ...withVariables(new Map([['host', 'auth.example.com']])),
   };
   collectionModel.collection = { ...collectionModel.collection, clientCertificate };
+  const collectionId = collectionModel.collection.id;
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -1362,7 +1407,7 @@ describe('HttpService.discoverOAuth2Endpoints()', () => {
     const httpService = new HttpService({ get });
 
     // Act
-    const endpoints = await httpService.discoverOAuth2Endpoints('https://{{ host }}');
+    const endpoints = await httpService.discoverOAuth2Endpoints(collectionId, 'https://{{ host }}');
 
     // Assert
     expect(endpoints).toEqual({ tokenUrl: `${issuer}/token` });
@@ -1379,7 +1424,7 @@ describe('HttpService.discoverOAuth2Endpoints()', () => {
     });
 
     // Act & Assert
-    await expect(httpService.discoverOAuth2Endpoints(issuer)).rejects.toBe(error);
+    await expect(httpService.discoverOAuth2Endpoints(collectionId, issuer)).rejects.toBe(error);
   });
 
   it('names a variable that is not defined', async () => {
@@ -1388,7 +1433,7 @@ describe('HttpService.discoverOAuth2Endpoints()', () => {
 
     // Act & Assert
     await expect(
-      httpService.discoverOAuth2Endpoints('https://{{ unknown }}')
+      httpService.discoverOAuth2Endpoints(collectionId, 'https://{{ unknown }}')
     ).rejects.toMatchObject({
       title: 'Undefined Variable',
       description: expect.stringContaining('unknown'),

@@ -4,7 +4,7 @@ import { Folder } from 'shim/objects/folder';
 import { RequestBodyType, TrufosRequest } from 'shim/objects/request';
 import { VariableMap } from 'shim/objects/variables';
 import type { CollectionInfo, FolderInfo } from 'shim/collection-model';
-import { InfoFile, VERSION, RequestInfoFile, FolderInfoFile, CollectionInfoFile } from './v2-6-0';
+import { InfoFile, VERSION, RequestInfoFile, FolderInfoFile, CollectionInfoFile } from './v2-7-0';
 import { StateService } from '../state-service';
 
 export {
@@ -14,7 +14,7 @@ export {
   FolderInfoFile,
   RequestInfoFile,
   GIT_IGNORE_LINES,
-} from './v2-6-0';
+} from './v2-7-0';
 
 /** An object that has an info file of its own. Its children are never written to it. */
 export type InfoObject = CollectionInfo | FolderInfo | TrufosRequest;
@@ -103,6 +103,11 @@ function extractSecretsFromMap(variables: VariableMap): VariableMap {
   return secrets;
 }
 
+/** @returns the variables, or undefined if there are none */
+function nonEmpty(variables: VariableMap): VariableMap | undefined {
+  return Object.keys(variables).length > 0 ? variables : undefined;
+}
+
 /**
  * Extracts and removes all secrets from the given trufos object and returns the partial object that
  * contains all removed secrets. It's like splitting the secrets from the object so that it can be saved in plain text.
@@ -112,6 +117,7 @@ function extractSecretsFromMap(variables: VariableMap): VariableMap {
 export function extractSecrets(
   object: CollectionInfo
 ): Pick<CollectionInfo, 'variables' | 'environments'> & Partial<Pick<CollectionInfo, 'auth'>>;
+export function extractSecrets(object: FolderInfo): Partial<Pick<FolderInfo, 'auth' | 'variables'>>;
 export function extractSecrets(object: InfoObject): Partial<InfoObject>;
 export function extractSecrets(object: InfoObject): Partial<InfoObject> {
   switch (object.type) {
@@ -128,8 +134,12 @@ export function extractSecrets(object: InfoObject): Partial<InfoObject> {
         ),
         ...split(object, 'auth'),
       };
+    case 'folder': {
+      // left out if empty, so a folder without secrets has no secrets file, see saveSecrets()
+      const variables = nonEmpty(extractSecretsFromMap(object.variables ?? {}));
+      return { ...split(object, 'auth'), ...(variables && { variables }) };
+    }
     case 'request':
-    case 'folder':
       return split(object, 'auth');
   }
 }

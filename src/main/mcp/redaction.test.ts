@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeCollection } from 'shim/collection-model';
 import { AuthorizationType, OAuth1Method, OAuth1SignatureMethod } from 'shim/objects/auth';
-import { makeCollection, makeRequest } from 'shim/__mocks__/collection-fixtures';
+import { makeCollection, makeFolder, makeRequest } from 'shim/__mocks__/collection-fixtures';
 import type { HistoryEntry } from 'shim/history';
 import { RequestMethod } from 'shim/objects/request-method';
 import { ScriptType } from 'shim/scripting';
@@ -39,7 +39,7 @@ describe('redaction', () => {
     }
   );
 
-  it('should collect secret variables of all environments and the credentials of requests', () => {
+  it('should collect secret variables of all environments and folders and the credentials of requests', () => {
     const model = normalizeCollection(
       makeCollection(
         'col',
@@ -47,6 +47,13 @@ describe('redaction', () => {
           makeRequest('r', 'col', {
             auth: { type: AuthorizationType.BASIC, username: 'user', password: 'request-password' },
           }),
+          {
+            ...makeFolder('f', 'col'),
+            variables: {
+              path: { value: 'not secret' },
+              key: { value: 'folder-key', secret: true },
+            },
+          },
         ],
         {
           variables: {
@@ -59,7 +66,7 @@ describe('redaction', () => {
     );
 
     expect([...collectSecrets(model)].toSorted()).toEqual(
-      ['collection-key', 'prod-key', 'request-password'].toSorted()
+      ['collection-key', 'folder-key', 'prod-key', 'request-password'].toSorted()
     );
   });
 
