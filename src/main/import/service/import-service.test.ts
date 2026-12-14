@@ -1,4 +1,6 @@
 import { ImportService } from './import-service';
+import { ZipImporter } from './zip-importer';
+import { NO_IMPORT_OPTIONS } from './import.test-helpers';
 import fs from 'node:fs/promises';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { tmpdir } from 'node:os';
@@ -41,9 +43,9 @@ describe('ImportService', () => {
         SOURCE_FILE_PATH,
         targetDirPath,
         'plugin.importer',
-        title
+        { ...NO_IMPORT_OPTIONS, title }
       );
-      return result.collection.dirPath;
+      return result.dirPath;
     }
 
     it('uses an empty target directory directly', async () => {
@@ -94,7 +96,12 @@ describe('ImportService', () => {
       mockPartiallyFailingSave();
 
       await expect(
-        ImportService.instance.importCollection(SOURCE_FILE_PATH, targetDirPath, 'plugin.importer')
+        ImportService.instance.importCollection(
+          SOURCE_FILE_PATH,
+          targetDirPath,
+          'plugin.importer',
+          NO_IMPORT_OPTIONS
+        )
       ).rejects.toThrow('disk full');
 
       // neither the collection directory nor its staging directory survive the failure
@@ -107,7 +114,12 @@ describe('ImportService', () => {
       mockPartiallyFailingSave();
 
       await expect(
-        ImportService.instance.importCollection(SOURCE_FILE_PATH, targetDirPath, 'plugin.importer')
+        ImportService.instance.importCollection(
+          SOURCE_FILE_PATH,
+          targetDirPath,
+          'plugin.importer',
+          NO_IMPORT_OPTIONS
+        )
       ).rejects.toThrow('disk full');
 
       // the directory the user picked is restored, only the half-imported content is gone
@@ -153,15 +165,47 @@ describe('ImportService', () => {
     const result = await ImportService.instance.importCollection(
       '/source.json',
       targetDirPath,
-      'my-plugin.importer'
+      'my-plugin.importer',
+      NO_IMPORT_OPTIONS
     );
 
     // Assert
     expect(getImporter).toHaveBeenCalledWith('my-plugin.importer');
     expect(importer.importCollection).toHaveBeenCalledWith('/source.json', expect.any(Function));
-    expect(result.collection.title).toBe('From Plugin');
-    expect(result.collection.dirPath).toBe(targetDirPath);
+    expect(result.dirPath).toBe(targetDirPath);
+    expect(PersistenceService.instance.saveCollection).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'From Plugin', dirPath: targetDirPath }),
+      true
+    );
     expect(result.warnings).toEqual([{ message: 'Skipped something' }]);
+  });
+
+  it('should import a ZIP archive with the built-in importer', async () => {
+    // Arrange
+    const options = { settings: { password: 'pw' } };
+    const importCollection = vi
+      .spyOn(ZipImporter.prototype, 'importCollection')
+      .mockImplementationOnce(async (_, targetDirPath, __, reportWarning) => {
+        reportWarning({ message: 'Skipped secrets' });
+        return targetDirPath;
+      });
+
+    // Act
+    const result = await ImportService.instance.importCollection(
+      '/export.zip',
+      tmpdir(),
+      'Zip',
+      options
+    );
+
+    // Assert
+    expect(importCollection).toHaveBeenCalledWith(
+      '/export.zip',
+      tmpdir(),
+      options,
+      expect.any(Function)
+    );
+    expect(result).toEqual({ dirPath: tmpdir(), warnings: [{ message: 'Skipped secrets' }] });
   });
 
   it('should throw if no importer is registered for the strategy', async () => {
@@ -169,7 +213,12 @@ describe('ImportService', () => {
     vi.spyOn(PluginService.instance, 'getImporter').mockResolvedValueOnce(undefined);
 
     // Act
-    const action = ImportService.instance.importCollection('/source.json', tmpdir(), 'unknown.x');
+    const action = ImportService.instance.importCollection(
+      '/source.json',
+      tmpdir(),
+      'unknown.x',
+      NO_IMPORT_OPTIONS
+    );
 
     // Assert
     await expect(action).rejects.toThrow(InternalError);

@@ -1,10 +1,8 @@
 import type { IndexedExporter, QualifiedId } from './plugin/contributions';
+import { ZIP_PASSWORD_OPTION } from './option';
 
 /** What the export dialog shows of an exporter, without its ID. */
 type ExporterDescription = Omit<IndexedExporter, 'id' | 'pluginId'>;
-
-/** The option of the ZIP export that encrypts the archive with AES-256. */
-export const ZIP_PASSWORD_OPTION = 'password';
 
 /**
  * The exporters of the app itself, described like the exporters of plugins, so the export dialog

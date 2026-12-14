@@ -2,15 +2,11 @@ import fs from 'node:fs/promises';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import { configure, TextReader, ZipWriter } from '@zip.js/zip.js';
+import { TextReader, ZipWriter } from 'main/util/zip';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { serializeCollection } from 'main/persistence/service/collection-serializer';
 import type { CollectionExporter, ExportOptions } from 'shim/plugin';
-import { ZIP_PASSWORD_OPTION } from 'shim/export';
-
-// The Electron main process is a plain Node.js environment without DOM Web Workers, so keep zip.js
-// compression in-process to avoid it trying to spawn workers.
-configure({ useWebWorkers: false });
+import { ZIP_PASSWORD_OPTION } from 'shim/option';
 
 /** AES key length for encrypted archives: 3 == AES-256 (WinZip-AES). */
 const AES_256 = 3;

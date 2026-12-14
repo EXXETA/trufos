@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { TEXT_BODY_FILE_NAME } from 'shim/objects/request';
+import { NO_IMPORT_OPTIONS } from './import.test-helpers';
 
 const DEEP_PATH = '/api/v2/organizations/{orgId}/projects/{projectId}/deployments/{deploymentId}';
 
@@ -64,17 +65,18 @@ describe('OpenAPI import', () => {
       const { PluginService } = await import('main/plugin/plugin-service.js');
       await PluginService.instance.init();
       const { ImportService } = await import('./import-service.js');
-      const { collection } = await ImportService.instance.importCollection(
+      const { dirPath } = await ImportService.instance.importCollection(
         srcFilePath,
         targetDirPath,
-        'openapi.document'
+        'openapi.document',
+        NO_IMPORT_OPTIONS
       );
 
       // Assert
-      expect(collection.dirPath).toBe(path.join(targetDirPath, 'relution'));
-      expect(await readDirNames(collection.dirPath)).toEqual(['apps', 'health']);
+      expect(dirPath).toBe(path.join(targetDirPath, 'relution'));
+      expect(await readDirNames(dirPath)).toEqual(['apps', 'health']);
 
-      const requestDirNames = await readDirNames(path.join(collection.dirPath, 'apps'));
+      const requestDirNames = await readDirNames(path.join(dirPath, 'apps'));
       expect(requestDirNames).toEqual([
         'api-v2-organizations-org-id-projects-project-id-deployments',
         'takes-native-app-file-from-request',
@@ -90,7 +92,7 @@ describe('OpenAPI import', () => {
       // the body a request was imported with must end up in its body file, because that is the
       // only place the editor and the sending of a request read it from
       const bodyFilePath = path.join(
-        collection.dirPath,
+        dirPath,
         'apps',
         'takes-native-app-file-from-request-and-creates-new-appstore',
         TEXT_BODY_FILE_NAME
