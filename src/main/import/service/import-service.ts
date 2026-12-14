@@ -8,15 +8,14 @@ import {
   isBuiltInImportStrategy,
 } from 'shim/import';
 import type { ImportWarning, QualifiedId } from 'shim/plugin';
-import type { Importer } from './importer';
-import { PluginImporter } from './plugin-importer';
+import { type DirectoryImporter, toDirectoryImporter } from './directory-importer';
 import { ZipImporter } from './zip-importer';
 
 export class ImportService {
   public static readonly instance = new ImportService();
 
   /** The implementations of `BUILT_IN_IMPORTERS`, one for each of them. */
-  private readonly builtInImporters: Record<BuiltInImportStrategy, Importer> = {
+  private readonly builtInImporters: Record<BuiltInImportStrategy, DirectoryImporter> = {
     Zip: new ZipImporter(),
   };
 
@@ -63,8 +62,8 @@ export class ImportService {
     return { dirPath, warnings };
   }
 
-  private async getPluginImporter(strategy: QualifiedId) {
+  private async getPluginImporter(strategy: QualifiedId): Promise<DirectoryImporter | undefined> {
     const importer = await PluginService.instance.getImporter(strategy);
-    return importer && new PluginImporter(importer);
+    return importer && toDirectoryImporter(importer);
   }
 }

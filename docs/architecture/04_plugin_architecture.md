@@ -489,8 +489,9 @@ Decisions taken while building stage 1, with the reasoning, so they are not reop
   hold every body in memory and needs the `secrets` permission. Like the exporter, it declares its
   `password` option in `BUILT_IN_IMPORTERS` (`shim/import.ts`), which the import dialog renders
   like the options of exporters, and is registered as the built-in `Zip` strategy of
-  `ImportService`. Plugin importers are wrapped in a `PluginImporter` that saves their collection,
-  so `ImportService` has one code path for both.
+  `ImportService`. It implements `DirectoryImporter`, which writes a collection into a new
+  directory. `toDirectoryImporter()` adapts the importers of plugins to it by saving the collection
+  they read, so `ImportService` has one code path for both.
 - **`engine` as a major version only.** `SemVer.satisfies()` in `main/util/semver.ts` matches exact
   versions and caret ranges, so a plugin can require the minor version that added an API it uses.
 

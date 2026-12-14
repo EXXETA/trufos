@@ -21,8 +21,7 @@ import { DisplayableError } from 'shim/error/DisplayableError';
 import { ZIP_PASSWORD_OPTION } from 'shim/option';
 import type { ImportOptions } from 'shim/import';
 import type { ImportWarning } from 'shim/plugin';
-import { writeImportedCollection } from './import-directory';
-import type { Importer } from './importer';
+import { type DirectoryImporter, writeImportedCollection } from './directory-importer';
 
 const secretService = SecretService.instance;
 
@@ -72,7 +71,7 @@ const ZIP_ERRORS = new Map<string, { title: string; description: string }>([
  * not, e.g. of a collection directory zipped by hand, are encrypted already, possibly with the key
  * of another machine. They are skipped with a warning.
  */
-export class ZipImporter implements Importer {
+export class ZipImporter implements DirectoryImporter {
   public async importCollection(
     srcFilePath: string,
     targetDirPath: string,

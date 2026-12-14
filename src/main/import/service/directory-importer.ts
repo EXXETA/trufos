@@ -1,7 +1,50 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { sanitizeTitle, uniqueNameAsync } from 'shim/string';
+import { PersistenceService } from 'main/persistence/service/persistence-service';
 import { exists, isEmpty } from 'main/util/fs-util';
+import type { ImportOptions } from 'shim/import';
+import type { CollectionImporter, ImportWarning } from 'shim/plugin';
+import { sanitizeTitle, uniqueNameAsync } from 'shim/string';
+
+/**
+ * Imports a collection into a new directory, see {@link writeImportedCollection}. `ImportService`
+ * runs every import through it: the built-in importers implement it, and the importers of plugins,
+ * which only read a collection into memory, are adapted with {@link toDirectoryImporter}.
+ */
+export interface DirectoryImporter {
+  /**
+   * @param srcFilePath the file or directory to read from
+   * @param targetDirPath the directory the user picked for the import
+   * @param options what the user chose for the import
+   * @param reportWarning receives the problems of this import
+   * @returns the directory of the imported collection
+   */
+  importCollection(
+    srcFilePath: string,
+    targetDirPath: string,
+    options: ImportOptions,
+    reportWarning: (warning: ImportWarning) => void
+  ): Promise<string>;
+}
+
+/**
+ * Adapts an importer of a plugin, which reads a collection into memory, to a
+ * {@link DirectoryImporter}: the collection is saved as a new collection, with the title the user
+ * entered.
+ * @param importer the importer of a plugin
+ */
+export function toDirectoryImporter(importer: CollectionImporter): DirectoryImporter {
+  return {
+    async importCollection(srcFilePath, targetDirPath, { title }, reportWarning) {
+      const collection = await importer.importCollection(srcFilePath, reportWarning);
+      collection.title = title || collection.title;
+      return await writeImportedCollection(targetDirPath, collection.title, async (dirPath) => {
+        collection.dirPath = dirPath;
+        await PersistenceService.instance.saveCollection(collection, true);
+      });
+    },
+  };
+}
 
 /**
  * Writes an imported collection into a new directory, see {@link getCollectionDirPath}. If writing
