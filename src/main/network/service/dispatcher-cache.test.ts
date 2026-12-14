@@ -36,7 +36,7 @@ describe('DispatcherCache', () => {
   it.each([true, false])(
     'rejects unauthorized certificates if verifying them is %s',
     async (verifyTlsCertificates) => {
-      await cache.get({ verifyTlsCertificates, proxy: DIRECT });
+      await cache.get({ verifyTlsCertificates, requestTimeoutSeconds: 300, proxy: DIRECT });
 
       expect(createAgent).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
@@ -51,6 +51,7 @@ describe('DispatcherCache', () => {
   it('reuses the dispatcher while the options stay the same', async () => {
     const options = {
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: CERT_PATH, keyPath: KEY_PATH },
     };
@@ -70,12 +71,14 @@ describe('DispatcherCache', () => {
   it('tells apart the same file used as a different part of the client certificate', async () => {
     const first = await cache.get({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: CERT_PATH, keyPath: CA_PATH },
     });
 
     const second = await cache.get({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: CERT_PATH, caPath: CA_PATH },
     });
@@ -85,8 +88,8 @@ describe('DispatcherCache', () => {
 
   it('creates a dispatcher once for concurrent requests', async () => {
     const [first, second] = await Promise.all([
-      cache.get({ verifyTlsCertificates: true, proxy: DIRECT }),
-      cache.get({ verifyTlsCertificates: true, proxy: DIRECT }),
+      cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: DIRECT }),
+      cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: DIRECT }),
     ]);
 
     expect(second).toBe(first);
@@ -94,18 +97,61 @@ describe('DispatcherCache', () => {
   });
 
   it('builds another dispatcher when the options change', async () => {
-    const first = await cache.get({ verifyTlsCertificates: true, proxy: DIRECT });
+    const first = await cache.get({
+      verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
+      proxy: DIRECT,
+    });
 
-    const second = await cache.get({ verifyTlsCertificates: false, proxy: DIRECT });
+    const second = await cache.get({
+      verifyTlsCertificates: false,
+      requestTimeoutSeconds: 300,
+      proxy: DIRECT,
+    });
 
     expect(second).not.toBe(first);
+  });
+
+  it.each([
+    [300, 300_000],
+    [60, 60_000],
+    [0, 0],
+  ])(
+    'waits %i seconds for the response headers and between chunks of the body',
+    async (requestTimeoutSeconds, milliseconds) => {
+      await cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds, proxy: DIRECT });
+
+      expect(createAgent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ headersTimeout: milliseconds, bodyTimeout: milliseconds })
+      );
+    }
+  );
+
+  it('keeps the connect timeout of undici', async () => {
+    await cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 60, proxy: DIRECT });
+
+    expect(createAgent.mock.calls[0][0]).not.toHaveProperty('connectTimeout');
+  });
+
+  it('builds another dispatcher when the request timeout changes', async () => {
+    const options = { verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: DIRECT };
+    const first = await cache.get(options);
+
+    const second = await cache.get({ ...options, requestTimeoutSeconds: 60 });
+
+    expect(second).not.toBe(first);
+    expect(createAgent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ headersTimeout: 60_000, bodyTimeout: 60_000 })
+    );
   });
 
   it('closes the dispatcher built first once there are more than four', async () => {
     const dispatchers: Dispatcher[] = [];
     for (const host of ['a', 'b', 'c', 'd', 'e']) {
       const proxy = { ...PROXIED, url: `http://${host}.example.com:8080` };
-      dispatchers.push(await cache.get({ verifyTlsCertificates: true, proxy }));
+      dispatchers.push(
+        await cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy })
+      );
     }
 
     expect(dispatchers[0].close).toHaveBeenCalledOnce();
@@ -115,6 +161,7 @@ describe('DispatcherCache', () => {
   it('reads the certificate files again once they changed', async () => {
     const options = {
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: CERT_PATH },
     };
@@ -135,6 +182,7 @@ describe('DispatcherCache', () => {
   it('uses the client certificate and trusts its CA in addition to the default ones', async () => {
     await cache.get({
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: CERT_PATH, keyPath: KEY_PATH, caPath: CA_PATH },
     });
@@ -156,6 +204,7 @@ describe('DispatcherCache', () => {
     async (verifyTlsCertificates) => {
       await cache.get({
         verifyTlsCertificates,
+        requestTimeoutSeconds: 300,
         proxy: PROXIED,
         clientCertificate: { certPath: CERT_PATH, keyPath: KEY_PATH, caPath: CA_PATH },
       });
@@ -179,6 +228,7 @@ describe('DispatcherCache', () => {
     async (verifyTlsCertificates) => {
       await cache.get({
         verifyTlsCertificates,
+        requestTimeoutSeconds: 300,
         proxy: PROXIED,
         clientCertificate: { certPath: CERT_PATH, keyPath: KEY_PATH },
       });
@@ -190,7 +240,7 @@ describe('DispatcherCache', () => {
   );
 
   it('overrides the proxy environment variables with empty proxies without a proxy', async () => {
-    await cache.get({ verifyTlsCertificates: true, proxy: DIRECT });
+    await cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: DIRECT });
 
     expect(createAgent).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ httpProxy: '', httpsProxy: '' })
@@ -198,7 +248,7 @@ describe('DispatcherCache', () => {
   });
 
   it('uses the proxy for all requests except the excluded hosts', async () => {
-    await cache.get({ verifyTlsCertificates: true, proxy: PROXIED });
+    await cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: PROXIED });
 
     expect(createAgent).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ httpProxy: PROXY_URL, httpsProxy: PROXY_URL, noProxy: 'localhost' })
@@ -210,9 +260,17 @@ describe('DispatcherCache', () => {
     ['URL changes', { ...PROXIED, url: 'http://other-proxy.example.com:3128' }],
     ['excluded hosts change', { ...PROXIED, noProxy: 'localhost, .internal.example.com' }],
   ])('builds another dispatcher when the proxy %s', async (_, changed) => {
-    const first = await cache.get({ verifyTlsCertificates: true, proxy: PROXIED });
+    const first = await cache.get({
+      verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
+      proxy: PROXIED,
+    });
 
-    const second = await cache.get({ verifyTlsCertificates: true, proxy: changed });
+    const second = await cache.get({
+      verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
+      proxy: changed,
+    });
 
     expect(second).not.toBe(first);
   });
@@ -220,6 +278,7 @@ describe('DispatcherCache', () => {
   it('does not keep a dispatcher whose certificate could not be read', async () => {
     const options = {
       verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
       proxy: DIRECT,
       clientCertificate: { certPath: '/missing' },
     };
@@ -238,6 +297,7 @@ describe('DispatcherCache', () => {
     const error: unknown = await cache
       .get({
         verifyTlsCertificates: true,
+        requestTimeoutSeconds: 300,
         proxy: DIRECT,
         clientCertificate: certificate,
       })
@@ -260,6 +320,7 @@ describe('DispatcherCache', () => {
     await expect(
       cache.get({
         verifyTlsCertificates: true,
+        requestTimeoutSeconds: 300,
         proxy: DIRECT,
         clientCertificate: { certPath: CERT_PATH },
       })
@@ -281,6 +342,7 @@ describe('DispatcherCache', () => {
     await expect(
       cache.get({
         verifyTlsCertificates: true,
+        requestTimeoutSeconds: 300,
         proxy: DIRECT,
         clientCertificate: { certPath: CERT_PATH },
       })
@@ -296,7 +358,9 @@ describe('DispatcherCache', () => {
       throw error;
     });
 
-    await expect(cache.get({ verifyTlsCertificates: true, proxy: DIRECT })).rejects.toBe(error);
+    await expect(
+      cache.get({ verifyTlsCertificates: true, requestTimeoutSeconds: 300, proxy: DIRECT })
+    ).rejects.toBe(error);
   });
 });
 
@@ -324,7 +388,11 @@ describe('DispatcherCache with the proxy agent of undici', () => {
   /** Expects a request to the server with the given proxy to resolve the given host. */
   async function expectContactedHost(proxy: ResolvedProxy, host: string, protocol = 'http') {
     const url = `${protocol}://${SERVER}/`;
-    const dispatcher = await cache.get({ verifyTlsCertificates: true, proxy });
+    const dispatcher = await cache.get({
+      verifyTlsCertificates: true,
+      requestTimeoutSeconds: 300,
+      proxy,
+    });
     await expect(request(url, { dispatcher })).rejects.toMatchObject({
       code: 'ENOTFOUND',
       hostname: host,

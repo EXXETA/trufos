@@ -1,4 +1,9 @@
-import { ProxyMode, type ProxySettings, VERIFY_TLS_CERTIFICATES_LABEL } from 'shim/app-settings';
+import {
+  ProxyMode,
+  type ProxySettings,
+  REQUEST_TIMEOUT_LABEL,
+  VERIFY_TLS_CERTIFICATES_LABEL,
+} from 'shim/app-settings';
 import { DisplayableError } from 'shim/error/DisplayableError';
 
 /** Maps groups of Node.js/undici error codes to a user-friendly title and description. */
@@ -21,14 +26,15 @@ const ERROR_MAPPINGS: { codes: string[]; title: string; description: string }[] 
     description: 'The connection was reset by the server before the response was received.',
   },
   {
-    codes: [
-      'ETIMEDOUT',
-      'UND_ERR_CONNECT_TIMEOUT',
-      'UND_ERR_HEADERS_TIMEOUT',
-      'UND_ERR_BODY_TIMEOUT',
-    ],
+    codes: ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'],
     title: 'Request Timed Out',
     description: 'The server did not respond in time. Please try again later.',
+  },
+  {
+    // the timeouts of the app settings, the connect timeout above is not one of them
+    codes: ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'],
+    title: 'Request Timed Out',
+    description: `The server did not respond within the request timeout. If the server needs more time, you can increase "${REQUEST_TIMEOUT_LABEL}" in the app settings.`,
   },
   {
     codes: [

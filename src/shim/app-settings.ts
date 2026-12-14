@@ -43,6 +43,9 @@ export const ProxySettings = z.object({
 });
 export type ProxySettings = z.infer<typeof ProxySettings>;
 
+/** The longest request timeout, about 24 days: timers of Node.js do not support longer ones. */
+export const MAX_REQUEST_TIMEOUT_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
+
 export const AppSettings = z.object({
   theme: ThemePreference.default('system'),
   /**
@@ -50,6 +53,12 @@ export const AppSettings = z.object({
    * before this existed verify them.
    */
   verifyTlsCertificates: z.boolean().default(true),
+  /**
+   * How many seconds a request waits for the response to start and between two chunks of its body
+   * before it fails. `0` waits forever. Settings stored before this existed wait 300 seconds, the
+   * default of undici.
+   */
+  requestTimeoutSeconds: z.int().min(0).max(MAX_REQUEST_TIMEOUT_SECONDS).default(300),
   /** The proxy requests are sent through. Settings stored before this existed have it off. */
   proxy: ProxySettings.prefault({}),
   /** The MCP server agents use to work with the app. Settings stored before this existed have it off. */
@@ -61,3 +70,6 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze(AppSett
 
 /** The label of {@link AppSettings.verifyTlsCertificates} in the app settings, e.g. to refer to it. */
 export const VERIFY_TLS_CERTIFICATES_LABEL = 'Verify TLS certificates';
+
+/** The label of {@link AppSettings.requestTimeoutSeconds} in the app settings, e.g. to refer to it. */
+export const REQUEST_TIMEOUT_LABEL = 'Request timeout (seconds)';

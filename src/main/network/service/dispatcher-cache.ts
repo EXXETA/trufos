@@ -11,6 +11,11 @@ import type { ResolvedProxy } from 'main/network/service/proxy';
 export interface DispatcherOptions {
   /** Whether the TLS certificates of servers are verified, see the app settings. */
   verifyTlsCertificates: boolean;
+  /**
+   * How many seconds a request waits for the response headers and between two chunks of the body,
+   * see the app settings. `0` waits forever.
+   */
+  requestTimeoutSeconds: number;
   /** The proxy the requests are sent through. */
   proxy: ResolvedProxy;
   /** The client certificate of the collection, if any. */
@@ -63,11 +68,17 @@ export class DispatcherCache {
    */
   private async build({
     verifyTlsCertificates,
+    requestTimeoutSeconds,
     proxy,
     clientCertificate,
   }: DispatcherOptions): Promise<Dispatcher> {
     const serverTls = await getServerTls(verifyTlsCertificates, clientCertificate);
+    // undici counts in milliseconds and also waits forever for 0
+    const timeout = requestTimeoutSeconds * 1000;
     return this.createDispatcher({
+      // the connect timeout keeps the default of undici
+      headersTimeout: timeout,
+      bodyTimeout: timeout,
       // always given, as the dispatcher takes missing ones from the environment variables
       // `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. An empty proxy connects directly.
       httpProxy: proxy.url ?? '',
@@ -110,6 +121,7 @@ async function getServerTls(
  */
 async function getKey({
   verifyTlsCertificates,
+  requestTimeoutSeconds,
   proxy,
   clientCertificate,
 }: DispatcherOptions): Promise<CacheKey> {
@@ -121,5 +133,12 @@ async function getKey({
   const modified = await Promise.all(
     paths.map(async (path) => (path == null ? undefined : (await fsp.stat(path)).mtimeMs))
   );
-  return [verifyTlsCertificates, proxy.url, proxy.noProxy, ...paths, ...modified];
+  return [
+    verifyTlsCertificates,
+    requestTimeoutSeconds,
+    proxy.url,
+    proxy.noProxy,
+    ...paths,
+    ...modified,
+  ];
 }

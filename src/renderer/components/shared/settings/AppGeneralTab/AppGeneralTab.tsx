@@ -15,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { showError } from '@/error/errorHandler';
 import { ProxySettingsSection } from './ProxySettingsSection';
+import { RequestTimeoutField } from './RequestTimeoutField';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: TrufosTheme.Light, label: 'Light' },
@@ -71,6 +72,8 @@ export const AppGeneralTab = () => {
           fail. Turn this off only for servers you trust.
         </span>
       </div>
+
+      <RequestTimeoutField />
 
       <ProxySettingsSection />
 
