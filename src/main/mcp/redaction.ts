@@ -111,8 +111,8 @@ function getCredentials(auth: AuthorizationInformation): string[] {
 }
 
 /**
- * Collects the secrets of a collection: the values of its secret variables in every environment,
- * and the credentials of every authorization.
+ * Collects the secrets of a collection: the values of its secret variables in every environment
+ * and folder, and the credentials of every authorization.
  * @param model the open collection
  */
 export function collectSecrets(model: CollectionModel): ReadonlySet<string> {
@@ -121,6 +121,7 @@ export function collectSecrets(model: CollectionModel): ReadonlySet<string> {
   const variableMaps = [
     collection.variables,
     ...Object.values(collection.environments).map((environment) => environment.variables),
+    ...[...model.folders.values()].map((folder) => folder.variables ?? {}),
   ];
   for (const variables of variableMaps) {
     for (const variable of Object.values(variables)) {

@@ -38,6 +38,9 @@ export function MainTopBar() {
       <div className="relative flex w-full">
         <HttpMethodSelect selectedHttpMethod={method} onHttpMethodChange={handleHttpMethodChange} />
         <UrlInput
+          // every request gets its own editor, which owns the model of its URL
+          key={request.id}
+          requestId={request.id}
           url={url}
           onChange={handleUrlChange}
           onPasteCurlCommand={handleCurlCommandPaste}

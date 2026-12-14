@@ -1,6 +1,7 @@
 import { editor, languages, Position, Range } from 'monaco-editor';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { MAX_TEMPLATE_VARIABLE_LENGTH } from '@/components/shared/settings/monaco-settings';
+import { requestIdOf } from './models';
 
 const eventService = RendererEventService.instance;
 
@@ -53,8 +54,12 @@ export class TemplateVariableHoverProvider implements languages.HoverProvider {
 
     // check if the variable is a template variable
     const variableName = wordInfo.word;
+    // a model of no request, e.g. one of the history, has no variables
+    const requestId = requestIdOf(model.uri);
+    if (requestId == null) return null;
+
     if (/\{\{\s*$/.test(prefix) && /^\s*}}/.test(postfix) && /^\$?\w+$/.test(variableName)) {
-      const variable = await eventService.getVariable(variableName);
+      const variable = await eventService.getVariable(requestId, variableName);
       const description: string[] = [];
       if (variable == null) {
         description.push(`Template variable \`${variableName}\` not found.`);

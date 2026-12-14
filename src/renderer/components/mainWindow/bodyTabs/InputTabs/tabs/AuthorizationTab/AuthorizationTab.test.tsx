@@ -13,7 +13,8 @@ const { actions, state } = vi.hoisted(() => ({
   state: {
     collection: { id: 'col', type: 'collection' },
     folders: new Map(),
-    request: { auth: undefined as AuthorizationInformation | undefined, parentId: 'col' },
+    requests: new Map([['r1', { parentId: 'col' }]]),
+    request: { id: 'r1', auth: undefined as AuthorizationInformation | undefined, parentId: 'col' },
   },
 }));
 

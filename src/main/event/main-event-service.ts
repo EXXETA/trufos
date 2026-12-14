@@ -1,8 +1,7 @@
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import {
-  getVariable,
-  getVariables,
+  getVariableScope,
   resolveVariablesInString,
 } from 'main/environment/service/variable-resolver';
 import { HttpService } from 'main/network/service/http-service';
@@ -191,8 +190,8 @@ export class MainEventService implements IEventService {
     httpService.abortRequest(abortKey);
   }
 
-  async discoverOAuth2Endpoints(issuerUrl: string): Promise<OAuth2Endpoints> {
-    return await httpService.discoverOAuth2Endpoints(issuerUrl);
+  async discoverOAuth2Endpoints(ownerId: string, issuerUrl: string): Promise<OAuth2Endpoints> {
+    return await httpService.discoverOAuth2Endpoints(ownerId, issuerUrl);
   }
 
   async getAppVersion() {
@@ -200,17 +199,21 @@ export class MainEventService implements IEventService {
   }
 
   // the variables are read on the queue, so the edits the renderer dispatched before are applied
-  async getActiveEnvironmentVariables() {
-    return await collectionState.read(getVariables);
+  async getVariables(ownerId: string) {
+    return await collectionState.read((model) => getVariableScope(model, ownerId).entries());
   }
 
-  async getVariable(key: string) {
-    return await collectionState.read((model) => getVariable(model, key));
+  async getVariable(ownerId: string, key: string) {
+    return await collectionState.read((model) => getVariableScope(model, ownerId).get(key));
   }
 
-  async resolveVariablesInString(string: string) {
+  async resolveVariablesInString(ownerId: string, string: string) {
     return await collectionState
-      .read((model) => resolveVariablesInString(model, string, { throwOnUndefinedVariable: true }))
+      .read((model) =>
+        resolveVariablesInString(getVariableScope(model, ownerId), string, {
+          throwOnUndefinedVariable: true,
+        })
+      )
       .catch(() => null);
   }
 

@@ -1,6 +1,10 @@
 import { TabbedDialog } from '@/components/shared/TabbedDialog';
 import { AuthorizationEditor } from '@/components/shared/settings/AuthorizationTab/AuthorizationEditor';
 import { HeaderEditor } from '@/components/shared/headers/HeaderEditor';
+import {
+  getInvalidVariableKeys,
+  VariableEditor,
+} from '@/components/shared/settings/VariableTab/VariableEditor';
 import { Button } from '@/components/ui/button';
 import { useState } from 'react';
 import {
@@ -9,10 +13,12 @@ import {
   useCollectionStore,
   useInheritedHeaders,
 } from '@/state/collectionStore';
+import { variableArrayToMap, variableMapToArray } from '@/state/helper/variableMappers';
 import { deepEqual } from '@/util/object-util';
 import { emptyToNull, FolderChanges, FolderInfo } from 'shim/collection-model';
 import { TrufosHeader } from 'shim/objects/headers';
 import { TrufosId } from 'shim/objects/id';
+import { VariableObjectWithKey } from 'shim/objects/variables';
 import {
   AuthorizationInformationNoInherit,
   AuthorizationType,
@@ -45,14 +51,21 @@ const FolderSettingsDialog = ({ folder, onClose }: FolderSettingsDialogProps) =>
   const { updateFolder } = useCollectionActions();
   const storedAuth = folder.auth ?? null;
   const storedHeaders = folder.headers ?? [];
+  // kept as an array while editing, so empty and duplicate keys are kept until they are fixed
+  const storedVariables = variableMapToArray(folder.variables ?? {});
   const [auth, setAuth] = useState<AuthorizationInformationNoInherit | null>(storedAuth);
   const [headers, setHeaders] = useState<TrufosHeader[]>(storedHeaders);
+  const [variables, setVariables] = useState<VariableObjectWithKey[]>(storedVariables);
   const inherited = useInheritedHeaders({ parentId: folder.parentId, headers });
 
   const changes: FolderChanges = {};
   if (!deepEqual(auth, storedAuth)) changes.auth = auth;
   if (!deepEqual(headers, storedHeaders)) changes.headers = emptyToNull(headers);
+  if (!deepEqual(variables, storedVariables)) {
+    changes.variables = variables.length === 0 ? null : variableArrayToMap(variables);
+  }
   const isChanged = Object.keys(changes).length > 0;
+  const isValid = getInvalidVariableKeys(variables).size === 0;
 
   const save = async () => {
     // the dialog stays open if saving failed
@@ -73,7 +86,7 @@ const FolderSettingsDialog = ({ folder, onClose }: FolderSettingsDialogProps) =>
             <div className="h-full overflow-y-auto p-4">
               <AuthorizationEditor
                 level="folder"
-                parentId={folder.parentId}
+                ownerId={folder.id}
                 // a folder without an authorization inherits it
                 auth={auth ?? { type: AuthorizationType.INHERIT }}
                 onAuthChange={(changed) => setAuth(withoutInherit(changed))}
@@ -90,13 +103,22 @@ const FolderSettingsDialog = ({ folder, onClose }: FolderSettingsDialogProps) =>
             </div>
           ),
         },
+        {
+          value: 'variables',
+          label: 'Variables',
+          content: (
+            <div className="h-full overflow-y-auto p-4">
+              <VariableEditor variables={variables} onVariablesChange={setVariables} />
+            </div>
+          ),
+        },
       ]}
       footer={
         <>
           <Button onClick={onClose} variant="outline">
             <span className="leading-4 font-bold">Cancel</span>
           </Button>
-          <Button onClick={save} disabled={!isChanged} className="h-10 px-5">
+          <Button onClick={save} disabled={!isChanged || !isValid} className="h-10 px-5">
             <span className="leading-4 font-bold">Save</span>
           </Button>
         </>

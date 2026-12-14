@@ -11,6 +11,7 @@ import {
   AuthorizationType,
 } from '../objects/auth';
 import type { CollectionUiState } from '../collection-ui-state';
+import type { VariableMap } from '../objects/variables';
 
 // both processes apply commands and patches to Map-based models
 enableMapSet();
@@ -208,6 +209,48 @@ export function getInheritanceChain(
   }
   chain.push(model.collection);
   return chain;
+}
+
+/** Returns true if the source is a folder with variables, see {@link getVariableMaps}. */
+export function isFolderWithVariables(
+  source: CollectionInfo | FolderInfo
+): source is FolderInfo & { variables: VariableMap } {
+  return source.type === 'folder' && source.variables != null;
+}
+
+/** Stands in for the variables of no selected environment, so its identity stays the same. */
+const NO_VARIABLES: VariableMap = Object.freeze({});
+
+/**
+ * Returns the variables a request, folder or collection uses, the most specific first: the folders
+ * from the inside out, then the selected environment, then the collection. A request uses those of
+ * its folders, a folder its own and those of its parents. System variables are not part of the
+ * model. The maps are those of the model, so they keep their identity as long as they do not change.
+ * @param model the collection, its folders and requests and the selected environment
+ * @param ownerId the ID of the request, folder or collection
+ */
+export function getVariableMaps(
+  model: Pick<CollectionModel, 'collection' | 'folders' | 'requests' | 'selectedEnvironmentKey'>,
+  ownerId: string
+): VariableMap[] {
+  const { collection, selectedEnvironmentKey } = model;
+  const environment =
+    selectedEnvironmentKey == null ? undefined : collection.environments[selectedEnvironmentKey];
+  return [
+    ...getInheritanceChain(model, getVariableParentId(model, ownerId))
+      .filter(isFolderWithVariables)
+      .map((folder) => folder.variables),
+    environment?.variables ?? NO_VARIABLES,
+    collection.variables,
+  ];
+}
+
+/**
+ * Returns the folder or collection whose variables a request, folder or collection uses first: the
+ * parent of a request, or the folder or collection itself.
+ */
+function getVariableParentId(model: Pick<CollectionModel, 'requests'>, ownerId: string): string {
+  return model.requests.get(ownerId)?.parentId ?? ownerId;
 }
 
 /**

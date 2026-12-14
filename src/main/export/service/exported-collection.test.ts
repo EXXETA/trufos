@@ -11,7 +11,10 @@ import { readExportedCollection } from './exported-collection';
 
 const persistenceService = PersistenceService.instance;
 
-/** A collection with a secret variable, a request with auth and a script, and a folder. */
+/**
+ * A collection with a secret variable, a request with auth and a script, and a folder with a secret
+ * variable.
+ */
 async function createCollectionWithSecrets() {
   const { collection, request } = await createPersistedCollection();
   collection.variables = {
@@ -29,6 +32,7 @@ async function createCollectionWithSecrets() {
     type: 'folder',
     lastModified: Date.now(),
     title: 'folder',
+    variables: { path: { value: '/v1' }, key: { value: 'f0ld3r', secret: true } },
     children: [],
   };
   await persistenceService.saveFolder(folder);
@@ -74,6 +78,7 @@ describe('readExportedCollection', () => {
       key: { value: '', secret: true },
     });
     expect(exported.children.find(({ type }) => type === 'folder')).toMatchObject({
+      variables: { path: { value: '/v1' }, key: { value: '', secret: true } },
       children: [{ auth: { type: AuthorizationType.INHERIT } }],
     });
   });
@@ -86,6 +91,9 @@ describe('readExportedCollection', () => {
     expect(exported.variables.token).toEqual({ value: 's3cr3t', secret: true });
     expect(exported.children.find(({ id }) => id === request.id)).toMatchObject({
       auth: { token: 'request-token' },
+    });
+    expect(exported.children.find(({ type }) => type === 'folder')).toMatchObject({
+      variables: { path: { value: '/v1' }, key: { value: 'f0ld3r', secret: true } },
     });
   });
 

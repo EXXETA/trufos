@@ -14,10 +14,13 @@ export interface OAuth2Discovery {
  * once the issuer changes or the editor is gone: its outcome is dropped and another one can start.
  * Any other change is kept, as the result applies to the latest authorization.
  * @param auth the authorization
+ * @param ownerId the request, folder or collection the authorization belongs to, whose variables
+ * are resolved in the issuer URL
  * @param onDataChanged receives the discovered endpoints
  */
 export function useOAuth2Discovery(
   auth: AuthorizationInformation | undefined,
+  ownerId: string,
   onDataChanged: (delta: FormDelta) => void
 ): OAuth2Discovery {
   const issuerUrl = auth?.type === AuthorizationType.OAUTH2 ? auth.issuerUrl : undefined;
@@ -40,10 +43,12 @@ export function useOAuth2Discovery(
     if (issuerUrl == null) return;
     const run = (currentRun.current = {});
     setIsDiscovering(true);
-    const result = await RendererEventService.instance.discoverOAuth2Endpoints(issuerUrl).then(
-      (endpoints) => ({ endpoints }),
-      (error: unknown) => ({ error })
-    );
+    const result = await RendererEventService.instance
+      .discoverOAuth2Endpoints(ownerId, issuerUrl)
+      .then(
+        (endpoints) => ({ endpoints }),
+        (error: unknown) => ({ error })
+      );
     if (currentRun.current !== run) return;
     setIsDiscovering(false);
 

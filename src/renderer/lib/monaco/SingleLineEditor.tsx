@@ -95,6 +95,9 @@ interface SingleLineEditorProps {
    */
   onPaste?: (text: string) => boolean;
 
+  /** The URI of the model, e.g. to tell the template variable providers whose variables it uses. */
+  path?: string;
+
   className?: string;
 }
 
@@ -110,6 +113,7 @@ export function SingleLineEditor({
   invalid,
   ariaLabel,
   onPaste,
+  path,
   className,
 }: SingleLineEditorProps) {
   // the editor is set up once on mount, so it reads the latest callback from here
@@ -137,6 +141,9 @@ export function SingleLineEditor({
         height={SINGLE_LINE_EDITOR_HEIGHT}
         className="absolute h-full"
         language={Language.TEXT}
+        path={path}
+        // the editor creates its model from its text, so it disposes it as well
+        keepCurrentModel={false}
         value={value}
         options={{ ...SINGLE_LINE_EDITOR_OPTIONS, ariaLabel }}
         loading={null}

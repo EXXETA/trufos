@@ -203,7 +203,9 @@ a request whose file is broken overwrites it with the state of the app.
   ones) are part of its schema, so they hold after every change.
 
 - `variable-resolver.ts` (`src/main/environment/service/`) resolves variables and authorization
-  from a model it is given; it never reads the current model itself.
+  from a model it is given; it never reads the current model itself. Variables are resolved for a
+  folder or the collection, i.e. the parent of a request: its folders from the inside out, then the
+  selected environment, the collection and the system variables.
 - `ScriptingService` runs a script against an Immer draft of the collection. The script and the
   one `updateCollection` command for the variables it changed run as a single task on the
   collection state's queue (`CollectionStateService.applyTo()`), so the model cannot change in

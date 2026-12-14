@@ -618,6 +618,61 @@ post {
     expect((usersFolder.children[1] as TrufosRequest).title).toBe('Create User');
   });
 
+  it('imports the variables of a folder from its folder.bru', async () => {
+    const collectionDir = await createBrunoCollection('Test', {
+      // the settings of the collection are no request
+      'collection.bru': `
+vars:pre-request {
+  host: example.com
+}`,
+      'users/folder.bru': `
+meta {
+  name: users
+  seq: 1
+}
+
+vars:pre-request {
+  path: /users
+  ~disabled: off
+  @description('The page size')
+  limit: 10
+}`,
+      'users/get-users.bru': `
+meta {
+  name: Get Users
+  type: http
+  seq: 1
+}
+get {
+  url: https://api.example.com{{path}}
+  body: none
+  auth: none
+}`,
+      'plain/get.bru': `
+meta {
+  name: Get
+  type: http
+  seq: 1
+}
+get {
+  url: https://api.example.com
+  body: none
+  auth: none
+}`,
+    });
+
+    const { collection: result, warnings } = await collectWarnings(collectionDir);
+
+    const [plain, users] = result.children as Folder[];
+    expect(users.variables).toEqual({
+      path: { value: '/users' },
+      limit: { value: '10', description: 'The page size' },
+    });
+    expect(users.children.map(({ title }) => title)).toEqual(['Get Users']);
+    expect(plain).not.toHaveProperty('variables');
+    expect(warnings).toEqual([]);
+  });
+
   it('skips unsupported Bruno files and exposes import warnings', async () => {
     const collectionDir = await createBrunoCollection('Test', {
       'request.bru': `

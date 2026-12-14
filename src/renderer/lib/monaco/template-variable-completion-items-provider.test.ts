@@ -4,14 +4,18 @@ import { VariableMap } from 'shim/objects/variables';
 import { IRange, languages, Position } from 'monaco-editor';
 import { mockModel } from '@/__mocks__/monaco-util';
 import { vi, describe, it, expect } from 'vitest';
+import { requestIdOf } from './models';
 
 vi.mock('@/services/event/renderer-event-service', () => ({
   RendererEventService: {
     instance: {
-      getActiveEnvironmentVariables: vi.fn(),
+      getVariables: vi.fn(),
     },
   },
 }));
+
+// the URI of the mocked models is not read, every model belongs to the request r1 by default
+vi.mock('./models', () => ({ requestIdOf: vi.fn(() => 'r1') }));
 
 vi.mock('monaco-editor', () => ({
   languages: {
@@ -44,9 +48,7 @@ describe('TemplateVariableCompletionItemsProvider', () => {
     },
   };
   const variablesArray = Object.entries(variables);
-  vi.mocked(RendererEventService.instance.getActiveEnvironmentVariables).mockResolvedValue(
-    variablesArray
-  );
+  vi.mocked(RendererEventService.instance.getVariables).mockResolvedValue(variablesArray);
 
   it("provides completion items if the current position is directly after '{{'", async () => {
     // Arrange
@@ -79,6 +81,7 @@ describe('TemplateVariableCompletionItemsProvider', () => {
     expect(suggestions[1].kind).toBe(languages.CompletionItemKind.Function);
     expect(suggestions[1].insertText).toBe(`${variablesArray[1][0]}}}`);
     expect(suggestions[1].range).toEqual(expectedRange);
+    expect(RendererEventService.instance.getVariables).toHaveBeenCalledWith('r1');
   });
 
   it("provides completion items if the current position is directly after '{{' and before '}}'", async () => {
@@ -185,5 +188,21 @@ describe('TemplateVariableCompletionItemsProvider', () => {
     expect(suggestions).toHaveLength(variablesArray.length);
     expect(suggestions[0].range).toEqual(expectedRange);
     expect(suggestions[0].insertText).toBe(variablesArray[0][0] + '}}');
+  });
+
+  it('provides no completion items for a model of no request', async () => {
+    // Arrange
+    vi.mocked(requestIdOf).mockReturnValueOnce(undefined);
+    const model = mockModel({ value: `{{` });
+    const position = { lineNumber: 2, column: 15 } as Position;
+
+    // Act
+    const { suggestions } = await completionItemsProvider.provideCompletionItems(model, position, {
+      triggerKind: languages.CompletionTriggerKind.TriggerCharacter,
+      triggerCharacter: '{',
+    });
+
+    // Assert
+    expect(suggestions).toEqual([]);
   });
 });

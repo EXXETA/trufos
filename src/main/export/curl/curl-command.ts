@@ -2,10 +2,12 @@ import { Readable } from 'node:stream';
 import { readTextUpTo } from 'main/util/stream-util';
 import { CollectionStateService } from 'main/collection-state/collection-state-service';
 import {
+  getVariableScope,
   resolveVariablesInAuth,
   resolveVariablesInHeaders,
   resolveVariablesInString,
   type ResolveVariablesOptions,
+  type VariableScope,
 } from 'main/environment/service/variable-resolver';
 import { PersistenceService } from 'main/persistence/service/persistence-service';
 import {
@@ -42,7 +44,7 @@ function formQuote(value: string): string {
 
 /** Returns the arguments of the fields of a form-data body. Inactive fields are left out. */
 async function getFormArguments(
-  model: CollectionModel,
+  scope: VariableScope,
   { fields }: FormDataBody,
   options: ResolveVariablesOptions
 ): Promise<string[]> {
@@ -51,7 +53,7 @@ async function getFormArguments(
     if (!isActive) continue;
     if (value.type === RequestBodyType.TEXT) {
       // unlike -F, --form-string does not read a file if the value starts with @ or <
-      const text = await resolveVariablesInString(model, value.text ?? '', options);
+      const text = await resolveVariablesInString(scope, value.text ?? '', options);
       args.push(`--form-string ${shellQuote(`${key}=${text}`)}`);
     } else if (value.filePath != null) {
       let field = `${key}=@${formQuote(value.filePath)}`;
@@ -65,7 +67,7 @@ async function getFormArguments(
 
 /** Returns the arguments of a body. A text body without text is not sent. */
 async function getBodyArguments(
-  model: CollectionModel,
+  scope: VariableScope,
   body: RequestBody,
   options: ResolveVariablesOptions,
   textBody?: string
@@ -76,11 +78,11 @@ async function getBodyArguments(
     case RequestBodyType.TEXT:
       return textBody == null || textBody.length === 0
         ? []
-        : [`--data-raw ${shellQuote(await resolveVariablesInString(model, textBody, options))}`];
+        : [`--data-raw ${shellQuote(await resolveVariablesInString(scope, textBody, options))}`];
     case RequestBodyType.FILE:
       return body.filePath == null ? [] : [`--data-binary ${shellQuote(`@${body.filePath}`)}`];
     case RequestBodyType.FORM_DATA:
-      return await getFormArguments(model, body, options);
+      return await getFormArguments(scope, body, options);
   }
 }
 
@@ -126,20 +128,21 @@ export async function buildCurlCommand(
   textBody?: string
 ): Promise<string> {
   const isHead = request.method === RequestMethod.HEAD;
-  const bodyArgs = isHead ? [] : await getBodyArguments(model, request.body, options, textBody);
+  const scope = getVariableScope(model, request.parentId);
+  const bodyArgs = isHead ? [] : await getBodyArguments(scope, request.body, options, textBody);
   const auth = resolveAuthorization(model, request);
   const authorization =
-    auth == null ? undefined : getAuthorization(await resolveVariablesInAuth(model, auth, options));
+    auth == null ? undefined : getAuthorization(await resolveVariablesInAuth(scope, auth, options));
   const { automatic, inherited } = getDerivedHeaders(model, request, {
     hasBody: bodyArgs.length > 0,
     authorization: authorization?.header,
   });
 
-  const url = await resolveVariablesInString(model, buildUrl(request.url), options);
+  const url = await resolveVariablesInString(scope, buildUrl(request.url), options);
   const args = [`curl ${isHead ? '--head' : `-X ${request.method}`} ${shellQuote(url)}`];
   const sentHeaders = getSentHeaders(automatic, inherited, request.headers);
   // headers without value are set by the HTTP client, curl sets them itself
-  for (const { key, value } of await resolveVariablesInHeaders(model, sentHeaders, options)) {
+  for (const { key, value } of await resolveVariablesInHeaders(scope, sentHeaders, options)) {
     if (value != null) args.push(`-H ${shellQuote(`${key}: ${value}`)}`);
   }
   for (const { key, isDisabled, isOverridden } of automatic) {

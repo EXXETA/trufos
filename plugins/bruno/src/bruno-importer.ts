@@ -2,7 +2,14 @@
 // includes this file, e.g. the main process through the bundled plugin list.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="./bruno-types.d.ts" />
-import { bruToJsonV2, bruToEnvJsonV2, BrunoAuth, BrunoRequest } from '@usebruno/lang';
+import {
+  bruToJsonV2,
+  bruToEnvJsonV2,
+  collectionBruToJson,
+  BrunoAuth,
+  BrunoRequest,
+  type BrunoVariableJson,
+} from '@usebruno/lang';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
@@ -27,7 +34,7 @@ import {
   type Collection as TrufosCollection,
   type TrufosRequest,
   VARIABLE_NAME_REGEX,
-  type VariableObject,
+  type VariableMap,
 } from 'shim/plugin';
 import { z } from 'zod';
 
@@ -47,6 +54,12 @@ const BODY_MIME_TYPES: Record<string, string> = {
 /** Directories to skip when walking the collection tree. */
 const IGNORED_DIRS = new Set(['environments', 'node_modules']);
 
+/** The file with the settings of a folder. */
+const FOLDER_FILE = 'folder.bru';
+
+/** The files with the settings of the collection or a folder, which are no requests. */
+const SETTINGS_FILES = new Set(['bruno.json', 'collection.bru', FOLDER_FILE]);
+
 /** @returns the position of an item, which is last if its `seq` is missing or not a number */
 function parseSeq(seq?: string): number {
   const parsed = seq != null ? parseInt(seq, 10) : NaN;
@@ -54,15 +67,16 @@ function parseSeq(seq?: string): number {
 }
 
 /**
- * @param content the content of a `.bru` environment file
- * @returns the enabled variables of the environment that have a valid name
- * @throws if the content is not valid Bruno syntax
+ * @param vars the variables of an environment, a folder or the collection
+ * @returns the enabled variables that have a valid name
  */
-function parseEnvironment(content: string): Record<string, VariableObject> {
-  const variables: Record<string, VariableObject> = {};
-  for (const v of bruToEnvJsonV2(content).variables) {
-    if (v.enabled && VARIABLE_NAME_REGEX.test(v.name)) {
-      variables[v.name] = { value: v.value };
+function toVariableMap(
+  vars: Pick<BrunoVariableJson, 'name' | 'value' | 'enabled' | 'description'>[]
+): VariableMap {
+  const variables: VariableMap = {};
+  for (const { name, value, enabled, description } of vars) {
+    if (enabled && VARIABLE_NAME_REGEX.test(name)) {
+      variables[name] = description ? { value, description } : { value };
     }
   }
   return variables;
@@ -164,7 +178,8 @@ class BrunoImport {
       const filePath = path.join(environmentsDir, file);
       const envName = path.basename(file, '.bru');
       try {
-        const variables = parseEnvironment(await this.fs.readFile(filePath, 'utf8'));
+        const content = await this.fs.readFile(filePath, 'utf8');
+        const variables = toVariableMap(bruToEnvJsonV2(content).variables);
         if (Object.keys(variables).length > 0) {
           environments[envName] = { variables };
         }
@@ -192,7 +207,7 @@ class BrunoImport {
     const folders: (SortableEntry & { fullPath: string })[] = [];
 
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === 'bruno.json') continue;
+      if (entry.name.startsWith('.') || SETTINGS_FILES.has(entry.name)) continue;
 
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
@@ -243,9 +258,46 @@ class BrunoImport {
       title: name,
       children: [],
     };
+    const variables = await this.importFolderVariables(dirPath, name);
+    if (variables != null) folder.variables = variables;
 
     await this.importDirectory(folder, dirPath);
     parent.children.push(folder);
+  }
+
+  /**
+   * Reads the variables of a folder from its `folder.bru` file. Like those of environments, only the
+   * enabled variables with a valid name are imported.
+   * @param dirPath the directory of the folder
+   * @param folderName the name of the folder, for warnings
+   * @returns the variables, or undefined if the folder has none
+   */
+  private async importFolderVariables(
+    dirPath: string,
+    folderName: string
+  ): Promise<VariableMap | undefined> {
+    const filePath = path.join(dirPath, FOLDER_FILE);
+    let content: string;
+    try {
+      content = await this.fs.readFile(filePath, 'utf8');
+    } catch (error) {
+      if (isErrnoException(error) && error.code === 'ENOENT') return;
+      throw error;
+    }
+
+    let variables: VariableMap;
+    try {
+      variables = toVariableMap(collectionBruToJson(content).vars?.req ?? []);
+    } catch (error) {
+      this.reportWarning({
+        message: `Skipped the variables of the folder because its folder.bru could not be read: ${this.toErrorMessage(error)}`,
+        filePath: this.relativePath(filePath),
+        itemName: folderName,
+        itemType: 'folder',
+      });
+      return;
+    }
+    return Object.keys(variables).length > 0 ? variables : undefined;
   }
 
   private importRequest(

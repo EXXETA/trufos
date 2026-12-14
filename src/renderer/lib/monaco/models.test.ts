@@ -10,7 +10,11 @@ import {
   loadModelContent,
   MODEL_EDIT_DEBOUNCE_MS,
   refreshModelContent,
+  requestIdOf,
+  scriptUri,
+  urlUri,
 } from './models';
+import { Uri } from 'monaco-editor';
 
 const persistence = {
   setTextBody: vi.fn(),
@@ -237,5 +241,16 @@ describe('editor models', () => {
 
       await expect(refreshed).resolves.toBeUndefined();
     });
+  });
+});
+
+describe('requestIdOf', () => {
+  it('returns the request of a request model', () => {
+    expect(requestIdOf(scriptUri(REQUEST_ID, ScriptType.PRE_REQUEST))).toBe(REQUEST_ID);
+    expect(requestIdOf(urlUri(REQUEST_ID))).toBe(REQUEST_ID);
+  });
+
+  it('returns nothing for any other model', () => {
+    expect(requestIdOf(Uri.parse('inmemory://model/1'))).toBeUndefined();
   });
 });

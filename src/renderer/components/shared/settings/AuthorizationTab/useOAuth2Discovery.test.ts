@@ -19,6 +19,8 @@ vi.mock('@/services/event/renderer-event-service', () => ({
 }));
 
 const ISSUER = 'https://auth.example.com';
+/** The folder the authorization belongs to, whose variables apply to the issuer URL. */
+const OWNER_ID = 'folder-id';
 const ENDPOINTS: OAuth2Endpoints = {
   tokenUrl: `${ISSUER}/token`,
   authorizationUrl: `${ISSUER}/authorize`,
@@ -38,9 +40,12 @@ async function startDiscovery(auth = AUTH_CODE) {
   const answer = Promise.withResolvers<OAuth2Endpoints>();
   discoverOAuth2Endpoints.mockReturnValueOnce(answer.promise);
   const onDataChanged = vi.fn();
-  const hook = renderHook((props) => useOAuth2Discovery(props.auth, props.onDataChanged), {
-    initialProps: { auth: auth as AuthorizationInformation | undefined, onDataChanged },
-  });
+  const hook = renderHook(
+    (props) => useOAuth2Discovery(props.auth, OWNER_ID, props.onDataChanged),
+    {
+      initialProps: { auth: auth as AuthorizationInformation | undefined, onDataChanged },
+    }
+  );
   await act(async () => void hook.result.current.discover());
 
   const changeAuth = (changed: AuthorizationInformation | undefined) =>
@@ -54,14 +59,14 @@ describe('useOAuth2Discovery', () => {
   });
 
   it('does not send anything until it is started', () => {
-    renderHook(() => useOAuth2Discovery(AUTH_CODE, vi.fn()));
+    renderHook(() => useOAuth2Discovery(AUTH_CODE, OWNER_ID, vi.fn()));
 
     expect(discoverOAuth2Endpoints).not.toHaveBeenCalled();
   });
 
   it('does nothing for another authorization type', async () => {
     const { result } = renderHook(() =>
-      useOAuth2Discovery({ type: AuthorizationType.BEARER, token: 't' }, vi.fn())
+      useOAuth2Discovery({ type: AuthorizationType.BEARER, token: 't' }, OWNER_ID, vi.fn())
     );
 
     await act(() => result.current.discover());
@@ -74,7 +79,7 @@ describe('useOAuth2Discovery', () => {
 
     await act(async () => answer.resolve(ENDPOINTS));
 
-    expect(discoverOAuth2Endpoints).toHaveBeenCalledExactlyOnceWith(ISSUER);
+    expect(discoverOAuth2Endpoints).toHaveBeenCalledExactlyOnceWith(OWNER_ID, ISSUER);
     expect(onDataChanged).toHaveBeenCalledExactlyOnceWith(ENDPOINTS);
   });
 

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useCollectionStore } from '@/state/collectionStore';
 import { showError } from '@/error/errorHandler';
-import { getAuthorizationSource } from 'shim/collection-model';
+import { getAuthorizationSource, getNode } from 'shim/collection-model';
 import { AuthorizationInformation, createDefaultAuthorization, getMethod } from 'shim/objects';
 import { type FormDelta, ModularForm } from './ModularForm';
 import {
@@ -16,18 +16,23 @@ import { useOAuth2Discovery } from './useOAuth2Discovery';
 export interface AuthorizationEditorProps {
   /** What the authorization belongs to. Determines the types to choose from. */
   level: AuthorizationLevel;
-  /** The ID of the parent, to describe what is inherited. The collection has none. */
-  parentId?: string;
+  /**
+   * The ID of the request, folder or collection the authorization belongs to. It tells what is
+   * inherited and which variables the authorization uses.
+   */
+  ownerId: string;
   auth?: AuthorizationInformation;
   /** Called with the changed authorization, or null if it was changed to none. */
   onAuthChange: (auth: AuthorizationInformation | null) => void;
 }
 
-/** Describes the authorization that is inherited from the given parent. */
-function useInheritedDescription(parentId: string | undefined): string | undefined {
-  const source = useCollectionStore((state) =>
-    parentId == null ? undefined : getAuthorizationSource(state, parentId)
-  );
+/** Describes the authorization that the given request or folder inherits from its parent. */
+function useInheritedDescription(ownerId: string): string | undefined {
+  const source = useCollectionStore((state) => {
+    // the collection has no parent
+    const parentId = getNode(state, ownerId)?.parentId;
+    return parentId == null ? undefined : getAuthorizationSource(state, parentId);
+  });
   if (source == null) return;
   if (source.auth == null) {
     return 'Nothing is inherited: neither a parent folder nor the collection has an authorization.';
@@ -41,13 +46,13 @@ function useInheritedDescription(parentId: string | undefined): string | undefin
 /** Edits the authorization of a request, a folder or the collection. */
 export const AuthorizationEditor = ({
   level,
-  parentId,
+  ownerId,
   auth,
   onAuthChange,
 }: AuthorizationEditorProps) => {
   const type = auth?.type ?? AUTHORIZATION_NONE;
   const method = getMethod(auth);
-  const inheritedDescription = useInheritedDescription(parentId);
+  const inheritedDescription = useInheritedDescription(ownerId);
 
   const form = useMemo(
     () => buildAuthorizationForm(type, method, level, inheritedDescription),
@@ -70,7 +75,7 @@ export const AuthorizationEditor = ({
     onAuthChange(changed);
   };
 
-  const { isDiscovering, discover } = useOAuth2Discovery(auth, onDataChanged);
+  const { isDiscovering, discover } = useOAuth2Discovery(auth, ownerId, onDataChanged);
 
   return (
     <ModularForm

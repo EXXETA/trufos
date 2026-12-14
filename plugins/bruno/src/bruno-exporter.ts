@@ -212,31 +212,19 @@ class BrunoExport {
     }
     const content = jsonToCollectionBru({
       ...this.toFolderJson(collection, 'none', item),
-      vars: { req: this.toCollectionVariables(collection.variables) },
+      vars: { req: this.toVariables(collection.variables) },
     });
     await this.fs.writeFile(path.join(this.targetDir, 'collection.bru'), content);
   }
 
   /**
-   * Bruno has no secret collection variables, so a secret one is only written, as a plain
-   * variable, if the secrets are exported.
+   * Bruno has no secret collection and folder variables, so a secret one is only written, as a
+   * plain variable, if the secrets are exported.
    */
-  private toCollectionVariables(variables: VariableMap): BrunoVariableJson[] {
-    const result: BrunoVariableJson[] = [];
-    for (const [name, { value, description, secret }] of Object.entries(variables)) {
-      if (secret && !this.includeSecrets) {
-        this.reportWarning({
-          message:
-            `The secret collection variable "${name}" is not exported, because Bruno has no ` +
-            'secret collection variables. Export the secrets to write it as a plain variable.',
-          itemName: name,
-          itemType: 'variable',
-        });
-        continue;
-      }
-      result.push({ name, value, description, enabled: true });
-    }
-    return result;
+  private toVariables(variables: VariableMap): BrunoVariableJson[] {
+    return Object.entries(variables)
+      .filter(([, { secret }]) => !secret || this.includeSecrets)
+      .map(([name, { value, description }]) => ({ name, value, description, enabled: true }));
   }
 
   /**
@@ -302,6 +290,7 @@ class BrunoExport {
     const content = jsonToCollectionBru({
       meta: { name: folder.title, seq },
       ...this.toFolderJson(folder, 'inherit', item),
+      vars: { req: this.toVariables(folder.variables ?? {}) },
     });
     await this.fs.writeFile(path.join(dirPath, 'folder.bru'), content);
     await this.writeChildren(dirPath, folder.children, RESERVED_FOLDER_NAMES);

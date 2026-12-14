@@ -481,7 +481,12 @@ describe('BrunoExporter', () => {
 
   describe('variables', () => {
     function getCollectionWithVariables() {
-      const collection = getCollection();
+      const folder = getFolder('Folder', []);
+      folder.variables = {
+        path: { value: '/v1', description: 'A folder variable' },
+        folderKey: { value: 'f0ld3r', secret: true },
+      };
+      const collection = getCollection([folder]);
       collection.variables = {
         plain: { value: 'visible', description: 'A plain variable' },
         token: { value: 's3cr3t', secret: true },
@@ -497,6 +502,7 @@ describe('BrunoExporter', () => {
       // the host empties secret variables if the secrets are not exported
       collection.variables.token.value = '';
       collection.environments.dev.variables.key.value = '';
+      (collection.children[0] as ExportedFolder).variables!.folderKey.value = '';
 
       const { warnings, reader } = await exportCollection(collection);
 
@@ -512,9 +518,12 @@ describe('BrunoExporter', () => {
         expect.objectContaining({ name: 'url', value: 'https://dev', secret: false }),
         expect.objectContaining({ name: 'key', value: '', secret: true }),
       ]);
-      expect(warnings).toEqual([
-        expect.objectContaining({ itemName: 'token', itemType: 'variable' }),
-      ]);
+      expect(await readFolder('Folder', 'folder.bru')).toMatchObject({
+        vars: {
+          req: [{ name: 'path', value: '/v1', enabled: true, description: 'A folder variable' }],
+        },
+      });
+      expect(warnings).toEqual([]);
     });
 
     it('writes secret variables as plain variables with the secrets', async () => {
@@ -525,6 +534,9 @@ describe('BrunoExporter', () => {
       expect(reader.read).toHaveBeenCalledWith(collection.dirPath, { includeSecrets: true });
       expect(await readFolder('collection.bru')).toMatchObject({
         vars: { req: [{ name: 'plain' }, { name: 'token', value: 's3cr3t', enabled: true }] },
+      });
+      expect(await readFolder('Folder', 'folder.bru')).toMatchObject({
+        vars: { req: [{ name: 'path' }, { name: 'folderKey', value: 'f0ld3r', enabled: true }] },
       });
       expect(bruToEnvJsonV2(await readFile('environments', 'dev.bru')).variables).toEqual([
         expect.objectContaining({ name: 'url', value: 'https://dev', secret: false }),

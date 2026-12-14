@@ -70,7 +70,7 @@ export class RendererEventService implements IEventService {
   abortRequest = createEventMethod('abortRequest');
   discoverOAuth2Endpoints = createEventMethod('discoverOAuth2Endpoints');
   getAppVersion = createEventMethod('getAppVersion');
-  getActiveEnvironmentVariables = createEventMethod('getActiveEnvironmentVariables');
+  getVariables = createEventMethod('getVariables');
   getVariable = createEventMethod('getVariable');
   resolveVariablesInString = createEventMethod('resolveVariablesInString');
   openCollection = createEventMethod('openCollection');

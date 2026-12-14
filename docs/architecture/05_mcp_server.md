@@ -137,7 +137,7 @@ collection model.
 | `get_request_body(requestId, offset?, length?)` | A page of the text body, and its total size                                                                                                 |
 | `get_request_script(requestId, scriptType)`     | The pre-request or post-response script                                                                                                     |
 | `list_environments`                             | The environment keys, the selected one and the keys of their variables                                                                      |
-| `get_variables(environment?)`                   | The variables that apply with the given or the selected environment (masked)                                                                |
+| `get_variables(environment?, requestId?)`       | The variables that apply with the given or the selected environment, and the folder variables of the request (masked)                       |
 | `get_history(limit?)`                           | The history of the open collection, newest first, as summaries                                                                              |
 | `get_history_entry(entryId)`                    | A history entry with the sent request (masked), the response with its `bodyId`, and the script output                                       |
 | `read_response_body(bodyId, offset?, length?)`  | A page of a response body, decoded as UTF-8, and its total size                                                                             |

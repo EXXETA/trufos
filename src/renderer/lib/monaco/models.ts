@@ -2,6 +2,7 @@ import { editor, Uri } from 'monaco-editor';
 import { ScriptType } from 'shim/scripting';
 
 // URI scheme:
+//   trufos://requests/{requestId}/url
 //   trufos://requests/{requestId}/body
 //   trufos://requests/{requestId}/script/pre-request
 //   trufos://requests/{requestId}/script/post-response
@@ -66,6 +67,20 @@ export function scriptUri(requestId: string, scriptType: ScriptType): Uri {
 
 export function responseUri(requestId: string): Uri {
   return Uri.from({ scheme: SCHEME, path: `/requests/${requestId}/response` });
+}
+
+/**
+ * The URI of the model of the URL editor. Unlike the other models, it is not part of the registry:
+ * the editor creates it from its text and disposes it on unmount.
+ */
+export function urlUri(requestId: string): Uri {
+  return Uri.from({ scheme: SCHEME, path: `/requests/${requestId}/url` });
+}
+
+/** @returns the ID of the request a model belongs to, or undefined for any other model */
+export function requestIdOf(uri: Uri): string | undefined {
+  if (uri.scheme !== SCHEME) return;
+  return /^\/requests\/([^/]+)\//.exec(uri.path)?.[1];
 }
 
 // ── Registry API ─────────────────────────────────────────────────────────────

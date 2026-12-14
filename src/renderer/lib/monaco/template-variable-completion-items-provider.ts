@@ -1,6 +1,7 @@
 import { editor, IRange, languages, Position } from 'monaco-editor';
 import { RendererEventService } from '@/services/event/renderer-event-service';
 import { MAX_TEMPLATE_VARIABLE_LENGTH } from '@/components/shared/settings/monaco-settings';
+import { requestIdOf } from './models';
 import CompletionTriggerKind = languages.CompletionTriggerKind;
 
 const eventService = RendererEventService.instance;
@@ -25,14 +26,18 @@ export class TemplateVariableCompletionItemsProvider implements languages.Comple
   }
 
   /**
-   * Get suggestions for active variables using the given range.
+   * Get suggestions for the variables of the request the model belongs to, using the given range.
+   * A model of no request, e.g. one of the history, gets none.
+   * @param model The model to suggest the variables for.
    * @param range The range in the editor which the suggestions should be inserted.
    * @param withClosingBracket OPTIONAL: Whether to add the closing brackets to the suggestion.
    */
-  private async getSuggestions(range: IRange, withClosingBracket = true) {
+  private async getSuggestions(model: editor.ITextModel, range: IRange, withClosingBracket = true) {
     const suggestions: languages.CompletionItem[] = [];
+    const requestId = requestIdOf(model.uri);
+    if (requestId == null) return suggestions;
 
-    for (const [key, variable] of await eventService.getActiveEnvironmentVariables()) {
+    for (const [key, variable] of await eventService.getVariables(requestId)) {
       const postfix = withClosingBracket ? '}}' : '';
       suggestions.push({
         label: key,
@@ -75,6 +80,7 @@ export class TemplateVariableCompletionItemsProvider implements languages.Comple
     );
 
     return await this.getSuggestions(
+      model,
       {
         startLineNumber: position.lineNumber,
         startColumn: position.column,
@@ -135,6 +141,7 @@ export class TemplateVariableCompletionItemsProvider implements languages.Comple
 
     // we do not need to filter for the given word, monaco does this for us
     return await this.getSuggestions(
+      model,
       {
         startLineNumber: position.lineNumber,
         startColumn: startColumn,
